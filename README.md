@@ -25,3 +25,32 @@ clingon adds `--help` and `--version` to every command (a command cannot define 
 ## Option values
 
 A token after a known value-taking option is its value, verbatim: `--name -x`, `-n /etc/hosts`, `-Name -Verbose` and `/Name /x` are not rewritten as options. For unknown options the dialect heuristics still apply.
+
+## Shell completion
+
+`emit-completion` writes a static completion script from the command tree: subcommands, options, choices, file and directory values.
+
+```lisp
+(stack-cli:make-option :name "format" :long "format" :kind :choice
+                       :choices '("json" "yaml"))        ; value choices
+(stack-cli:make-option :name "config" :long "config" :complete :file) ; or :directory
+(stack-cli:make-command :name "build" :arguments :file ...) ; free args: :file, :directory, or a list
+(stack-cli:emit-completion *app* :bash)  ; → string; :stream t prints; :prog-name overrides
+```
+
+| Shell | Install |
+|-------|---------|
+| `:bash` (3.2+) | `source <(app completion bash)` or `/etc/bash_completion.d/app` |
+| `:zsh` | file `_app` on `$fpath`, or `source` after `compinit` |
+| `:fish` | `~/.config/fish/completions/app.fish` |
+| `:powershell` | `app completion powershell \| Out-String \| Invoke-Expression` |
+
+- Options complete in POSIX spelling; every dialect accepts them.
+- `--help` is offered everywhere, `--version` where the command has a version.
+- An unknown shell signals `cli-usage-error` with a `use-value` restart.
+- Tests: gold scripts in `tests/completion/`; bash (also macOS `/bin/bash` 3.2), zsh and pwsh run them when installed. `CLI_PROTOCOL_UPDATE_GOLD=1 cl-repo test` rewrites the gold.
+
+Differences from Click 8.5 (`tests/completion/click_reference.py`, same tree, 23 cases):
+- Click's scripts call the program back at TAB time; these are static.
+- Click hides options already given (unless repeatable); these scripts still offer them.
+- bash: 21 of 23 agree (the 2 are the hidden-option cases). pwsh: 17 of 23 — PowerShell also falls back to path completion when a native completer returns nothing.

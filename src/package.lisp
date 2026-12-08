@@ -51,6 +51,13 @@
            #:main
            #:format-usage
            #:get-option
-           #:free-args))
+           #:free-args
+
+           #:cli-option-choices
+           #:cli-option-complete
+           #:cli-command-arguments
+           #:emit-completion
+           #:write-completion
+           #:completion-shells))
 
 (in-package #:cli-protocol)

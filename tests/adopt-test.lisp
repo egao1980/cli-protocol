@@ -23,3 +23,14 @@
     (ok (equal '(:count 3 :args ("bob"))
                (run app :argv '("/Count:3" "bob")
                     :styles '(:posix :cmd))))))
+
+(deftest adopt-choice-option
+  (cli-backend-adopt:use-adopt-backend)
+  (let* ((fmt (make-option :name "format" :long "format" :kind :choice
+                           :choices '("json" "yaml") :key :format))
+         (app (make-command :name "app" :options (list fmt)
+                            :handler (lambda (opts free) (declare (ignore free))
+                                       (get-option opts :format)))))
+    (ok (equal "yaml" (run app :argv '("--format" "yaml") :styles '(:posix))))
+    (ok (signals (run app :argv '("--format" "xml") :styles '(:posix))
+                 'cli-protocol:cli-error))))

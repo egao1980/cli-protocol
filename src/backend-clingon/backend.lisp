@@ -12,8 +12,15 @@
 (defun %option-key (name key)
   (or key (intern (string-upcase (string name)) :keyword)))
 
+(defun %clingon-items (kind choices)
+  "CHOICES → clingon :items: strings for :choice, an alist for :enum."
+  (ecase kind
+    (:choice (mapcar (lambda (c) (if (consp c) (car c) c)) choices))
+    (:enum (mapcar (lambda (c) (if (consp c) c (cons c c))) choices))))
+
 (defmethod backend-make-option ((backend clingon-backend)
-                                &key name short long kind default required env help key)
+                                &key name short long kind default required env help key
+                                  choices complete)
   (let* ((k (%option-key name key))
          (long-name (or long (when name (string-downcase (string name)))))
          (clingon-kind (case kind
@@ -24,6 +31,7 @@
                          (:integer :integer)
                          (:list :list)
                          (:enum :enum)
+                         (:choice :choice)
                          (otherwise :string)))
          (native (apply #'clingon:make-option
                         clingon-kind
@@ -33,6 +41,8 @@
                          (when short (list :short-name short))
                          (when long-name (list :long-name long-name))
                          (when env (list :env-vars (if (listp env) env (list env))))
+                         (when (member clingon-kind '(:choice :enum))
+                           (list :items (%clingon-items clingon-kind choices)))
                          (when default (list :initial-value default))))))
     (make-instance 'cli-option
                    :name name
@@ -44,6 +54,8 @@
                    :env env
                    :help (or help "")
                    :key k
+                   :choices choices
+                   :complete complete
                    :backend native)))
 
 (defclass %protocol-command (clingon:command)
@@ -94,14 +106,16 @@ parent command, and the native command they were given to."
   (mapcar #'cli-command-backend subcommands))
 
 (defmethod backend-make-command ((backend clingon-backend)
-                                 &key name description version options subcommands handler)
+                                 &key name description version options subcommands handler
+                                   arguments)
   (let* ((cmd (make-instance 'cli-command
                              :name name
                              :description (or description "")
                              :version version
                              :options options
                              :subcommands subcommands
-                             :handler handler))
+                             :handler handler
+                             :arguments arguments))
          (native
            (make-instance '%protocol-command
             :name (string name)
