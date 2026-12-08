@@ -80,13 +80,19 @@
 ;;; Live shells. A shell that is not installed is skipped.
 
 (defun %program-path (name)
-  "Absolute path of NAME on PATH (or NAME itself when absolute), or NIL."
-  (if (uiop:absolute-pathname-p name)
-      (and (probe-file name) name)
-      (let ((out (uiop:run-program (list "/bin/sh" "-c" "command -v \"$0\"" name)
-                                   :output '(:string :stripped t)
-                                   :ignore-error-status t)))
-        (and (plusp (length out)) out))))
+  "Absolute path of NAME (on PATH, or NAME when absolute), or NIL.
+POSIX shells on Windows: NIL (bash.exe there may be the WSL launcher)."
+  (cond ((uiop:absolute-pathname-p name)
+         (and (not (uiop:os-windows-p)) (probe-file name) name))
+        ((and (uiop:os-windows-p) (not (equal name "pwsh"))) nil)
+        (t (loop for dir in (uiop:split-string (or (uiop:getenv "PATH") "")
+                                               :separator (string (uiop:inter-directory-separator)))
+                 for base = (and (plusp (length dir)) (uiop:ensure-directory-pathname dir))
+                 thereis (and base
+                              (loop for ext in (if (uiop:os-windows-p) '(".exe" "") '(""))
+                                    for p = (probe-file (merge-pathnames (concatenate 'string name ext) base))
+                                    thereis (and p (not (uiop:directory-pathname-p p))
+                                                 (uiop:native-namestring p))))))))
 
 (defun %sh-word (s)
   "S in POSIX single quotes."
