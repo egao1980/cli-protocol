@@ -1,5 +1,5 @@
 (defsystem "cli-protocol"
-  :version "0.2.1"
+  :version "0.3.0"
   :description "CLOS CLI parse/run protocol for cl-stack (POSIX ∪ PowerShell ∪ CMD argv)"
   :author "egao1980"
   :license "MIT"
@@ -10,7 +10,8 @@
   :components ((:file "package")
                (:file "conditions")
                (:file "normalize")
-               (:file "protocol"))
+               (:file "protocol")
+               (:file "completion"))
   :in-order-to ((test-op (test-op "cli-protocol/tests"))))
 
 (defsystem "cli-protocol/tests"
@@ -20,7 +21,8 @@
   :components ((:file "package")
                (:file "normalize-test")
                (:file "clingon-test")
-               (:file "adopt-test"))
+               (:file "adopt-test")
+               (:file "completion-test"))
   :perform (test-op (o c)
              (unless (symbol-call :rove :run c)
                (error "tests failed for ~A" (component-name c)))))

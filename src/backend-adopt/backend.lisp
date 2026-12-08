@@ -22,8 +22,24 @@
     ((:list) #'adopt:collect)
     (otherwise #'adopt:last)))
 
+(defun %choice-key (choices)
+  "Adopt :key for :choice / :enum: the value (or the :enum alist value);
+anything else is a CLI-PARSE-ERROR."
+  (lambda (string)
+    (let ((hit (find string choices
+                     :key (lambda (c) (if (consp c) (car c) c))
+                     :test #'string=)))
+      (cond ((null hit)
+             (error 'cli-parse-error
+                    :message (format nil "~s is not one of ~{~a~^, ~}" string
+                                     (mapcar (lambda (c) (if (consp c) (car c) c))
+                                             choices))))
+            ((consp hit) (cdr hit))
+            (t hit)))))
+
 (defmethod backend-make-option ((backend adopt-backend)
-                                &key name short long kind default required env help key)
+                                &key name short long kind default required env help key
+                                  choices complete)
   (let* ((k (%option-key name key))
          (long-name (or long (when name (string-downcase (string name)))))
          (takes (%takes-value-p kind))
@@ -38,6 +54,8 @@
                          (when takes (list :parameter "VALUE"))
                          (when (and takes (eq kind :integer))
                            (list :key #'parse-integer))
+                         (when (and takes choices (member kind '(:choice :enum)))
+                           (list :key (%choice-key choices)))
                          (when default (list :initial-value default))))))
     (make-instance 'cli-option
                    :name name
@@ -49,10 +67,13 @@
                    :env env
                    :help (or help "")
                    :key k
+                   :choices choices
+                   :complete complete
                    :backend native)))
 
 (defmethod backend-make-command ((backend adopt-backend)
-                                 &key name description version options subcommands handler)
+                                 &key name description version options subcommands handler
+                                   arguments)
   (when subcommands
     (error 'cli-usage-error
            :message "cli-backend-adopt does not support subcommands — use clingon"))
@@ -62,7 +83,8 @@
                              :version version
                              :options options
                              :subcommands nil
-                             :handler handler))
+                             :handler handler
+                             :arguments arguments))
          (iface (adopt:make-interface
                  :name (string name)
                  :summary (or description "")

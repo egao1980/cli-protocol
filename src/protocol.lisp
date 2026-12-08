@@ -16,6 +16,10 @@
    (env :initarg :env :initform nil :reader cli-option-env)
    (help :initarg :help :initform "" :reader cli-option-help)
    (key :initarg :key :initform nil :reader cli-option-key)
+   (choices :initarg :choices :initform nil :reader cli-option-choices
+            :documentation "Allowed values: strings, or (string . value) conses.")
+   (complete :initarg :complete :initform nil :reader cli-option-complete
+             :documentation "Value completion hint: :FILE, :DIRECTORY or NIL.")
    (backend :initarg :backend :initform nil :accessor cli-option-backend))
   (:documentation "Protocol-level option metadata (+ backend payload)."))
 
@@ -26,14 +30,19 @@
    (options :initarg :options :initform nil :reader cli-command-options)
    (subcommands :initarg :subcommands :initform nil :reader cli-command-subcommands)
    (handler :initarg :handler :initform nil :reader cli-command-handler)
+   (arguments :initarg :arguments :initform nil :reader cli-command-arguments
+              :documentation "Free-argument completion hint: :FILE, :DIRECTORY,
+a list of choice strings, or NIL.")
    (backend :initarg :backend :initform nil :accessor cli-command-backend)
    (parse-result :initform nil :accessor cli-command-parse-result))
   (:documentation "Protocol-level command tree node."))
 
-(defgeneric backend-make-option (backend &key name short long kind default required env help key)
+(defgeneric backend-make-option (backend &key name short long kind default required env help key
+                                 choices complete)
   (:documentation "LONG = canonical name without -- or / prefix."))
 
-(defgeneric backend-make-command (backend &key name description version options subcommands handler)
+(defgeneric backend-make-command (backend &key name description version options subcommands handler
+                                          arguments)
   (:documentation "Build backend command; OPTIONS/SUBCOMMANDS are protocol objects."))
 
 (defgeneric backend-parse (backend command argv)
