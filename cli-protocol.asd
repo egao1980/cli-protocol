@@ -1,7 +1,7 @@
 (defsystem "cli-protocol"
   :version "0.3.0"
   :description "CLOS CLI parse/run protocol for cl-stack (POSIX ∪ PowerShell ∪ CMD argv)"
-  :author "egao1980"
+  :author "Nikolai Matiushev"
   :license "MIT"
   :depends-on ("uiop")
   :properties (:cl-repo (:ci (:with ("cli-backend-clingon" "cli-backend-adopt"))))
