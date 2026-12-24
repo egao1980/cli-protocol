@@ -60,7 +60,7 @@ An unknown SHELL signals CLI-USAGE-ERROR with a USE-VALUE restart."
 
 (defun %value-kind (opt)
   "→ :flag :any :choice :file :directory."
-  (cond ((not (%option-takes-value-p (cli-option-kind opt))) :flag)
+  (cond ((not (option-takes-value-p (cli-option-kind opt))) :flag)
         ((cli-option-choices opt) :choice)
         ((member (cli-option-complete opt) '(:file :directory))
          (cli-option-complete opt))

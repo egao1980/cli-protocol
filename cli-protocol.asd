@@ -22,6 +22,7 @@
                (:file "normalize-test")
                (:file "clingon-test")
                (:file "adopt-test")
+               (:file "backend-contract-test")
                (:file "completion-test"))
   :perform (test-op (o c)
              (unless (symbol-call :rove :run c)

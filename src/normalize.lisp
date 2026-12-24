@@ -17,8 +17,24 @@
     (t (error 'cli-usage-error
               :message (format nil "unknown option styles: ~s" styles)))))
 
-(defun %option-takes-value-p (kind)
+(defun option-takes-value-p (kind)
+  "T when an option of KIND reads a value (--opt VALUE); NIL for :flag, :counter,
+:boolean/true and :boolean/false."
   (not (member kind '(:flag :counter :boolean/true :boolean/false) :test #'eq)))
+
+(defun env-boolean (string)
+  "Truth of an environment value for a flag: NIL for NIL, empty, 0, false, no and
+off (any case, surrounding blanks ignored); T otherwise."
+  (and string
+       (let ((s (string-trim '(#\Space #\Tab) string)))
+         (not (member s '("" "0" "false" "no" "off") :test #'string-equal)))))
+
+(defun option-env-value (env)
+  "First set (non-empty) variable of ENV (a name or a list of names) →
+(values string name), or NIL."
+  (dolist (name (if (listp env) env (list env)) nil)
+    (let ((v (uiop:getenvp name)))
+      (when v (return (values v name))))))
 
 (defun %canonical-long (long)
   (string-downcase (string long)))
@@ -34,7 +50,7 @@
              (meta (list :long (when long (%canonical-long long))
                          :short short
                          :kind kind
-                         :takes-value (%option-takes-value-p kind))))
+                         :takes-value (option-takes-value-p kind))))
         (when long
           (setf (gethash (%canonical-long long) by-long) meta)
           (when case-insensitive

@@ -12,9 +12,6 @@
 (defun %option-key (name key)
   (or key (intern (string-upcase (string name)) :keyword)))
 
-(defun %takes-value-p (kind)
-  (cli-protocol::%option-takes-value-p kind))
-
 (defun %adopt-reduce (kind)
   (case kind
     ((:flag :boolean/true) (lambda (old) (declare (ignore old)) t))
@@ -37,26 +34,57 @@ anything else is a CLI-PARSE-ERROR."
             ((consp hit) (cdr hit))
             (t hit)))))
 
+(defvar +unset+ (make-symbol "UNSET")
+  "Initial value of an option with :ENV: not given on the command line.")
+
+(defun %env-convert (kind key string)
+  "STRING from the environment → the option's value, as clingon reads it."
+  (case kind
+    ((:flag :boolean/true :boolean) (env-boolean string))
+    (:boolean/false nil)
+    (:counter (parse-integer string))
+    (:list (list (funcall key string)))
+    (otherwise (funcall key string))))
+
+(defun %env-wrap (reduce env kind key default)
+  "(values reduce finally) for an option with ENV: given on argv wins, then the
+first set variable of ENV, then DEFAULT."
+  (values (lambda (old &rest args)
+            (apply reduce (if (eq old +unset+) default old) args))
+          (lambda (value)
+            (if (eq value +unset+)
+                (let ((s (option-env-value env)))
+                  (if s (%env-convert kind key s) default))
+                value))))
+
 (defmethod backend-make-option ((backend adopt-backend)
                                 &key name short long kind default required env help key
                                   choices complete)
   (let* ((k (%option-key name key))
          (long-name (or long (when name (string-downcase (string name)))))
-         (takes (%takes-value-p kind))
-         (native (apply #'adopt:make-option
-                        k
-                        :help (or help "")
-                        :result-key k
-                        :reduce (%adopt-reduce kind)
-                        (append
-                         (when short (list :short short))
-                         (when long-name (list :long long-name))
-                         (when takes (list :parameter "VALUE"))
-                         (when (and takes (eq kind :integer))
-                           (list :key #'parse-integer))
-                         (when (and takes choices (member kind '(:choice :enum)))
-                           (list :key (%choice-key choices)))
-                         (when default (list :initial-value default))))))
+         (takes (option-takes-value-p kind))
+         (key-fn (cond ((not takes) #'identity)
+                       ((eq kind :integer) #'parse-integer)
+                       ((and choices (member kind '(:choice :enum)))
+                        (%choice-key choices))
+                       (t #'identity)))
+         (native
+           (multiple-value-bind (reduce finally)
+               (if env
+                   (%env-wrap (%adopt-reduce kind) env kind key-fn default)
+                   (values (%adopt-reduce kind) #'identity))
+             (apply #'adopt:make-option
+                    k
+                    :help (or help "")
+                    :result-key k
+                    :reduce reduce
+                    :finally finally
+                    (append
+                     (when short (list :short short))
+                     (when long-name (list :long long-name))
+                     (when takes (list :parameter "VALUE" :key key-fn))
+                     (cond (env (list :initial-value +unset+))
+                           (default (list :initial-value default))))))))
     (make-instance 'cli-option
                    :name name
                    :short short

@@ -58,6 +58,9 @@
            #:cli-command-arguments
            #:emit-completion
            #:write-completion
-           #:completion-shells))
+           #:completion-shells
+           #:option-takes-value-p
+           #:env-boolean
+           #:option-env-value))
 
 (in-package #:cli-protocol)

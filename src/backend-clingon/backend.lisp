@@ -18,13 +18,27 @@
     (:choice (mapcar (lambda (c) (if (consp c) (car c) c)) choices))
     (:enum (mapcar (lambda (c) (if (consp c) c (cons c c))) choices))))
 
+(defclass %env-flag-option (clingon:option-boolean-true)
+  ()
+  (:documentation "clingon flag whose environment value follows ENV-BOOLEAN
+(0 / false / no / off are false)."))
+
+(defmethod clingon:make-option ((kind (eql '%env-flag)) &rest rest)
+  (apply #'make-instance '%env-flag-option rest))
+
+(defmethod clingon:initialize-option ((option %env-flag-option) &key)
+  (call-next-method)
+  (let ((v (option-env-value (clingon:option-env-vars option))))
+    (when v
+      (setf (clingon:option-value option) (if (env-boolean v) :true :false)))))
+
 (defmethod backend-make-option ((backend clingon-backend)
                                 &key name short long kind default required env help key
                                   choices complete)
   (let* ((k (%option-key name key))
          (long-name (or long (when name (string-downcase (string name)))))
          (clingon-kind (case kind
-                         ((:flag :boolean/true) :flag)
+                         ((:flag :boolean/true) (if env '%env-flag :flag))
                          (:boolean/false :boolean/false)
                          (:boolean :boolean)
                          (:counter :counter)
