@@ -129,6 +129,20 @@ native command is MATCHED."
                                append (walk sub))))))
       (walk command))))
 
+(defun %matched-command (command matched)
+  "The protocol command in COMMAND's tree whose native command is MATCHED."
+  (labels ((walk (cmd)
+             (if (eq (cli-command-backend cmd) matched)
+                 cmd
+                 (some #'walk (cli-command-subcommands cmd)))))
+    (walk command)))
+
+(defun %options-plist (command matched)
+  "Options plist a handler of MATCHED sees: the options of its lineage (root down
+to MATCHED), sibling subcommands excluded."
+  (loop for o in (%lineage-options command matched)
+        nconc (list (cli-option-key o) (clingon:getopt matched (cli-option-key o)))))
+
 (defun %native-options (options)
   (mapcar #'cli-option-backend options))
 
@@ -148,51 +162,28 @@ native command is MATCHED."
                              :arguments arguments))
          (native
            (make-instance '%protocol-command
-            :name (string name)
-            :description (or description "")
-            :version (or version "0.0.0")
-            :options (%native-options options)
-            :sub-commands (%native-subcommands subcommands)
-            :handler (when handler
-                       (lambda (c)
-                         (let ((opts nil)
-                               (free (clingon:command-arguments c)))
-                           (dolist (opt options)
-                             (setf opts
-                                   (list* (cli-option-key opt)
-                                          (clingon:getopt c (cli-option-key opt))
-                                          opts)))
-                           (funcall handler opts free)))))))
+                          ;; No native handler: BACKEND-RUN calls the protocol command's handler.
+                          :name (string name)
+                          :description (or description "")
+                          :version (or version "0.0.0")
+                          :options (%native-options options)
+                          :sub-commands (%native-subcommands subcommands))))
     (setf (cli-command-backend cmd) native)
     cmd))
 
 (defmethod backend-parse ((backend clingon-backend) (command cli-command) argv)
   (let* ((native (cli-command-backend command))
          (matched (with-parse-errors (clingon:parse-command-line native argv)))
-         (opts nil)
-         (free (clingon:command-arguments matched)))
-    ;; Collect opts from matched command's known option keys (walk tree)
-    (labels ((collect (cmd)
-               (dolist (opt (cli-command-options cmd))
-                 (setf opts (list* (cli-option-key opt)
-                                   (clingon:getopt matched (cli-option-key opt))
-                                   opts)))
-               (dolist (sub (cli-command-subcommands cmd))
-                 (collect sub))))
-      (collect command))
-    ;; Built-in --help / --version: reported as :help / :version keys.
-    (let ((flags (%builtin-request matched)))
-      (loop for (k v) on flags by #'cddr
-            do (setf opts (list* k v opts))))
-    (progn
-      (check-required-options (%lineage-options command matched) opts)
-      (values opts free))))
+         ;; Built-in --help / --version: reported as :help / :version keys.
+         (opts (append (%builtin-request matched) (%options-plist command matched))))
+    (check-required-options (%lineage-options command matched) opts)
+    (values opts (clingon:command-arguments matched))))
 
 (defmethod backend-run ((backend clingon-backend) (command cli-command) argv)
   ;; Do not call clingon:run — it always EXIT/QUIT. Parse + invoke handler ourselves.
   (let* ((native (cli-command-backend command))
          (matched (with-parse-errors (clingon:parse-command-line native argv)))
-         (handler (clingon:command-handler matched)))
+         (handler (cli-command-handler (%matched-command command matched))))
     (multiple-value-bind (flags cmd) (%builtin-request matched)
       (cond
         ((getf flags :help)
@@ -207,12 +198,9 @@ native command is MATCHED."
       (error 'cli-usage-error
              :message (format nil "no handler for command ~a"
                               (clingon:command-name matched))))
-    (progn
-      (check-required-options
-       (%lineage-options command matched)
-       (loop for o in (%lineage-options command matched)
-             nconc (list (cli-option-key o) (clingon:getopt matched (cli-option-key o)))))
-      (funcall handler matched))))
+    (let ((opts (%options-plist command matched)))
+      (check-required-options (%lineage-options command matched) opts)
+      (funcall handler opts (clingon:command-arguments matched)))))
 
 (defmethod backend-format-usage ((backend clingon-backend) (command cli-command)
                                  &key (stream *standard-output*) styles)

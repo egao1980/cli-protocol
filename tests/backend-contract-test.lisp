@@ -188,3 +188,29 @@
         (ok (eq t (getf o :no)) ":boolean/false default T when absent"))
       (ok (typep (%run-quiet app '("--color" "green") backend) 'stack-cli:cli-parse-error)
           "bad choice is a cli-parse-error"))))
+
+(deftest clingon-subcommand-sees-parent-options
+  (let* ((backend (%backend :clingon))
+         (mk (lambda (&rest o) (apply #'make-option :backend backend o)))
+         (seen nil)
+         (app (make-command
+               :name "app" :backend backend
+               :options (list (funcall mk :name "verbose" :long "verbose" :kind :flag))
+               :subcommands
+               (list (make-command :name "sub" :backend backend
+                                   :options (list (funcall mk :name "x" :long "x"
+                                                              :kind :string))
+                                   :handler (lambda (o f) (declare (ignore f))
+                                              (setf seen o)))
+                     (make-command :name "other" :backend backend
+                                   :options (list (funcall mk :name "y" :long "y"
+                                                              :kind :string))
+                                   :handler (lambda (o f) (declare (ignore o f)))))))
+         (argv '("--verbose" "sub" "--x" "1")))
+    (run app :argv argv :backend backend :styles '(:posix))
+    (let ((parsed (parse app argv :backend backend :styles '(:posix))))
+      (ok (eq t (getf seen :verbose)) "sub handler sees the parent's --verbose")
+      (ok (eq t (getf parsed :verbose)) "parse agrees")
+      (ok (equal "1" (getf seen :x)))
+      (ok (equal seen parsed) "run and parse give the same plist")
+      (ok (eq :absent (getf parsed :y :absent)) "sibling options are absent"))))
