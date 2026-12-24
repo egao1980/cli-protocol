@@ -109,12 +109,14 @@
 
 (deftest required-help-skips-check
   (let ((backend (%backend :clingon)))
-    (ok (getf (%quiet-parse (make-command :name "x" :backend backend
-                                          :options (list (make-option :backend backend
-                                                                      :name "out" :long "out"
-                                                                      :kind :string :required t)))
-                            '("--help"))
-              :help))
+    (ok (getf (let ((*standard-output* (make-broadcast-stream)))
+                (parse (make-command :name "x" :backend backend
+                                     :options (list (make-option :backend backend
+                                                                 :name "out" :long "out"
+                                                                 :kind :string :required t)))
+                       '("--help") :backend backend))
+              :help)
+        "--help skips the required check")
     (ok (search "(required)"
                 (with-output-to-string (s)
                   (stack-cli:format-usage

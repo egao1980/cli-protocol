@@ -32,8 +32,8 @@
 ;;; the project files this lock was resolved from
 (:inputs
  (("cli-backend-adopt.asd"
-   "sha256:324a09bd8a39801b03c2522aa106f42184c2865471a2f3c756014bf6dc27b855")
+   "sha256:d2ee48d3e2c838805117af9a7af633a725eb938221eceee02ff083f3a7d53b7e")
   ("cli-backend-clingon.asd"
-   "sha256:27d29326e790971d28f6fabf70e6f9df0f0feb1cdf881c6beeef994db62a9c42")
+   "sha256:1498bed921b5d43d80dae1a2f4ca16bd44e4aff2db216c6554a51a848b477085")
   ("cli-protocol.asd"
-   "sha256:73a810e970c10baacf2a1e6bcb60cb2efbeab7063964a88a2305744fefaea1f8")))
+   "sha256:9d4f1863bebded163f26031ef65717185af446096053152a1c0d8746207b9d9e")))
