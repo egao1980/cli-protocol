@@ -110,6 +110,21 @@ the root spelled PROG-NAME."
 (defun %value-options (entries)
   (remove :flag entries :key (lambda (e) (getf e :value))))
 
+(defun %walk-arms (nodes)
+  "Word-walk table the bash and fish scripts share: a list of (KEYS . ACTION),
+KEYS the \"path/word\" strings. ACTION (:node PATH) enters a subcommand;
+(:option) means the word is an option that reads the next word."
+  (loop for (path . cmd) in nodes
+        append (loop for sub in (cli-command-subcommands cmd)
+                     for name = (string (cli-command-name sub))
+                     collect (list (list (format nil "~a/~a" path name))
+                                   :node (format nil "~a ~a" path name)))
+        append (let ((names (loop for e in (%value-options (%option-entries cmd))
+                                  append (getf e :names))))
+                 (when names
+                   (list (list (mapcar (lambda (n) (format nil "~a/~a" path n)) names)
+                               :option))))))
+
 (defun %ident (string)
   "STRING as a shell identifier fragment."
   (map 'string (lambda (c) (if (or (alphanumericp c) (char= c #\_)) c #\_))
@@ -118,13 +133,21 @@ the root spelled PROG-NAME."
 (defun %prog-name (command prog-name)
   (or prog-name (string (cli-command-name command))))
 
+(defun %quote-with (s &key wrap (escape "") replace)
+  "S with each char in ESCAPE preceded by a backslash, each char with an entry in
+the alist REPLACE written as that string, the whole between WRAP chars."
+  (with-output-to-string (out)
+    (when wrap (write-char wrap out))
+    (loop for c across s
+          for r = (cdr (assoc c replace))
+          do (cond (r (write-string r out))
+                   ((find c escape) (write-char #\\ out) (write-char c out))
+                   (t (write-char c out))))
+    (when wrap (write-char wrap out))))
+
 (defun %sh-quote (s)
   "S in POSIX single quotes (bash, zsh)."
-  (with-output-to-string (out)
-    (write-char #\' out)
-    (loop for c across s
-          do (if (char= c #\') (write-string "'\\''" out) (write-char c out)))
-    (write-char #\' out)))
+  (%quote-with s :wrap #\' :replace '((#\' . "'\\''"))))
 
 (defun %words (list)
   (format nil "~{~a~^ ~}" list))
@@ -157,16 +180,11 @@ the root spelled PROG-NAME."
     (format stream "        if [[ -n $opt ]]; then [[ $w == = ]] || opt=; continue; fi~%")
     (format stream "        [[ -n $ddash ]] && continue~%        [[ $w == -- ]] && { ddash=1; continue; }~%")
     (format stream "        case \"$node/$w\" in~%")
-    (loop for (path . cmd) in nodes
-          do (dolist (sub (cli-command-subcommands cmd))
-               (let ((name (string (cli-command-name sub))))
-                 (%bash-arm stream (list (format nil "~a/~a" path name))
-                            (format nil "node=~a" (%sh-quote (format nil "~a ~a" path name))))))
-             (let ((names (loop for e in (%value-options (%option-entries cmd))
-                                append (getf e :names))))
-               (when names
-                 (%bash-arm stream (mapcar (lambda (n) (format nil "~a/~a" path n)) names)
-                            "opt=$w"))))
+    (loop for (keys action path) in (%walk-arms nodes)
+          do (%bash-arm stream keys
+                        (if (eq action :node)
+                            (format nil "node=~a" (%sh-quote path))
+                            "opt=$w")))
     (format stream "        esac~%    done~%")
     ;; Value of a pending option.
     (format stream "    if [[ -n $opt ]]; then~%        case \"$node/$opt\" in~%")
@@ -199,10 +217,7 @@ the root spelled PROG-NAME."
 ;;; zsh
 
 (defun %zsh-escape (text chars)
-  (with-output-to-string (out)
-    (loop for c across text
-          do (when (find c chars) (write-char #\\ out))
-             (write-char c out))))
+  (%quote-with text :escape chars))
 
 (defun %zsh-action (kind choices label)
   (ecase kind
@@ -281,12 +296,7 @@ the root spelled PROG-NAME."
 ;;; fish
 
 (defun %fish-quote (s)
-  (with-output-to-string (out)
-    (write-char #\' out)
-    (loop for c across s
-          do (when (find c "\\'") (write-char #\\ out))
-             (write-char c out))
-    (write-char #\' out)))
+  (%quote-with s :wrap #\' :escape "\\'"))
 
 (defun %fish-value-flags (kind choices)
   (ecase kind
@@ -309,16 +319,10 @@ the root spelled PROG-NAME."
                (format stream "        ~:[else if~;if~] contains -- $key ~{~a~^ ~}~%            ~a~%"
                        first (mapcar #'%fish-quote keys) body)
                (setf first nil)))
-        (loop for (path . cmd) in nodes
-              do (dolist (sub (cli-command-subcommands cmd))
-                   (let ((name (string (cli-command-name sub))))
-                     (arm (list (format nil "~a/~a" path name))
-                          (format nil "set node ~a" (%fish-quote (format nil "~a ~a" path name))))))
-                 (let ((names (loop for e in (%value-options (%option-entries cmd))
-                                    append (getf e :names))))
-                   (when names
-                     (arm (mapcar (lambda (n) (format nil "~a/~a" path n)) names)
-                          "set opt $w"))))
+        (loop for (keys action path) in (%walk-arms nodes)
+              do (arm keys (if (eq action :node)
+                               (format nil "set node ~a" (%fish-quote path))
+                               "set opt $w")))
         (unless first (format stream "        end~%"))))
     (format stream "    end~%    test \"$node\" = \"$argv[1]\"~%end~%~%")
     (format stream "~a -f~%" c)
@@ -346,12 +350,7 @@ the root spelled PROG-NAME."
 ;;; PowerShell (5.1+, pwsh)
 
 (defun %ps-quote (s)
-  (with-output-to-string (out)
-    (write-char #\' out)
-    (loop for c across s
-          do (when (char= c #\') (write-char #\' out))
-             (write-char c out))
-    (write-char #\' out)))
+  (%quote-with s :wrap #\' :replace '((#\' . "''"))))
 
 (defun %ps-array (strings)
   (format nil "@(~{~a~^, ~})" (mapcar #'%ps-quote strings)))
