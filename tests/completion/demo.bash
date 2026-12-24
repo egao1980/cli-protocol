@@ -7,8 +7,17 @@ _demo_completion_files() {
     return 0
 }
 
+_demo_completion_add() {
+    # Offer option names $1 unless one was given already ($2 = r: repeatable).
+    local n
+    if [[ -z $2 ]]; then
+        for n in $1; do [[ "$seen " == *" $n "* ]] && return 0; done
+    fi
+    words="$words $1"
+}
+
 _demo_completion() {
-    local cur=${COMP_WORDS[COMP_CWORD]} node='demo' opt= ddash= w i
+    local cur=${COMP_WORDS[COMP_CWORD]} node='demo' opt= ddash= seen= words= w i
     COMPREPLY=()
     [[ $cur == = ]] && cur=
     for ((i = 1; i < COMP_CWORD; i++)); do
@@ -16,6 +25,7 @@ _demo_completion() {
         if [[ -n $opt ]]; then [[ $w == = ]] || opt=; continue; fi
         [[ -n $ddash ]] && continue
         [[ $w == -- ]] && { ddash=1; continue; }
+        [[ $w == -* ]] && seen="$seen $w"
         case "$node/$w" in
         'demo/greet') node='demo greet' ;;
         'demo/build') node='demo build' ;;
@@ -39,12 +49,12 @@ _demo_completion() {
     fi
     if [[ -z $ddash && $cur == -* ]]; then
         case "$node" in
-        'demo') COMPREPLY=($(compgen -W '--verbose -v --config --help --version' -- "$cur")) ;;
-        'demo greet') COMPREPLY=($(compgen -W '--count -c --format -f --help' -- "$cur")) ;;
-        'demo build') COMPREPLY=($(compgen -W '--output -o --tag --help' -- "$cur")) ;;
-        'demo remote') COMPREPLY=($(compgen -W '--help' -- "$cur")) ;;
-        'demo remote add') COMPREPLY=($(compgen -W '--help' -- "$cur")) ;;
-        'demo remote remove') COMPREPLY=($(compgen -W '--help' -- "$cur")) ;;
+        'demo') words=; _demo_completion_add '--verbose -v'; _demo_completion_add '--config'; _demo_completion_add '--help'; _demo_completion_add '--version'; COMPREPLY=($(compgen -W "$words" -- "$cur")) ;;
+        'demo greet') words=; _demo_completion_add '--count -c'; _demo_completion_add '--format -f'; _demo_completion_add '--help'; COMPREPLY=($(compgen -W "$words" -- "$cur")) ;;
+        'demo build') words=; _demo_completion_add '--output -o'; _demo_completion_add '--tag' r; _demo_completion_add '--help'; COMPREPLY=($(compgen -W "$words" -- "$cur")) ;;
+        'demo remote') words=; _demo_completion_add '--help'; COMPREPLY=($(compgen -W "$words" -- "$cur")) ;;
+        'demo remote add') words=; _demo_completion_add '--help'; COMPREPLY=($(compgen -W "$words" -- "$cur")) ;;
+        'demo remote remove') words=; _demo_completion_add '--help'; COMPREPLY=($(compgen -W "$words" -- "$cur")) ;;
         esac
         return 0
     fi

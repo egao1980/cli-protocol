@@ -58,5 +58,5 @@ A token after a known value-taking option is its value, verbatim: `--name -x`, `
 
 Differences from Click 8.5 (`tests/completion/click_reference.py`, same tree, 23 cases):
 - Click's scripts call the program back at TAB time; these are static.
-- Click hides options already given (unless repeatable); these scripts still offer them.
-- bash: 21 of 23 agree (the 2 are the hidden-option cases). pwsh: 17 of 23 — PowerShell also falls back to path completion when a native completer returns nothing.
+- Options already given are not offered again (`:list` / `:counter` are), as in Click: bash and PowerShell scripts; zsh's `_arguments` does it itself; fish still offers them.
+- bash: 23 of 23 agree. pwsh: 19 of 23 — PowerShell falls back to path completion when a native completer returns nothing.
