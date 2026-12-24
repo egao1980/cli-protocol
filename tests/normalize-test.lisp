@@ -66,3 +66,21 @@
                (butlast (normalize-argv '("--verbose" "-Count" "2")
                                         :styles '(:posix) :options opts)))
         "a flag does not consume the next token")))
+
+(defmethod stack-cli:normalize-token ((dialect (eql :test-plus)) token rest index)
+  ;; +name=value / +flag
+  (when (and (> (length token) 1) (char= (char token 0) #\+))
+    (let* ((eq (position #\= token))
+           (opt (stack-cli:index-option index (subseq token 1 eq))))
+      (values t
+              (list* (format nil "--~a" (stack-cli:cli-option-long opt))
+                     (and eq (list (subseq token (1+ eq)))))
+              rest))))
+
+(deftest normalize-user-dialect
+  (ok (equal '("--count" "3" "--verbose" "bob")
+             (normalize-argv '("+Count=3" "+verbose" "bob")
+                             :styles '(:test-plus) :options (%opts))))
+  (ok (equal '("+count=3")
+             (normalize-argv '("+count=3") :styles '(:posix) :options (%opts)))
+      "not listed in styles: token passes unchanged"))

@@ -67,6 +67,10 @@
            #:cli-missing-option
            #:cli-missing-option-option
            #:check-required-options
-           #:option-help-text))
+           #:option-help-text
+           #:normalize-token
+           #:make-option-index
+           #:index-option
+           #:option-index))
 
 (in-package #:cli-protocol)
