@@ -1,5 +1,5 @@
 (defsystem "cli-protocol"
-  :version "0.3.0"
+  :version "0.4.0"
   :description "CLOS CLI parse/run protocol for cl-stack (POSIX ∪ PowerShell ∪ CMD argv)"
   :author "Nikolai Matiushev"
   :license "MIT"
@@ -22,6 +22,7 @@
                (:file "normalize-test")
                (:file "clingon-test")
                (:file "adopt-test")
+               (:file "backend-contract-test")
                (:file "completion-test"))
   :perform (test-op (o c)
              (unless (symbol-call :rove :run c)

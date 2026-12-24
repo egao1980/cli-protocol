@@ -58,6 +58,19 @@
            #:cli-command-arguments
            #:emit-completion
            #:write-completion
-           #:completion-shells))
+           #:completion-shells
+           #:option-takes-value-p
+           #:env-boolean
+           #:option-env-value
+           #:cli-parse-error-cause
+           #:with-parse-errors
+           #:cli-missing-option
+           #:cli-missing-option-option
+           #:check-required-options
+           #:option-help-text
+           #:normalize-token
+           #:make-option-index
+           #:index-option
+           #:option-index))
 
 (in-package #:cli-protocol)

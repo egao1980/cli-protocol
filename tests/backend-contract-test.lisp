@@ -1,0 +1,218 @@
+(in-package #:cli-protocol/tests)
+
+;;; One contract, every backend.
+
+(defun %backend (name)
+  (ecase name
+    (:clingon (cli-backend-clingon:make-clingon-backend))
+    (:adopt (cli-backend-adopt:make-adopt-backend))))
+
+(defmacro with-env ((name value) &body body)
+  "Run BODY with environment variable NAME set to VALUE (\"\" reads as unset)."
+  (let ((old (gensym "OLD")))
+    `(let ((,old (uiop:getenv ,name)))
+       (setf (uiop:getenv ,name) ,value)
+       (unwind-protect (progn ,@body)
+         (setf (uiop:getenv ,name) (or ,old ""))))))
+
+(defun %parse-with (backend options argv)
+  "PARSE a one-level command with OPTIONS on BACKEND → options plist."
+  (let ((cmd (make-command :name "x" :backend backend
+                           :options (mapcar (lambda (o)
+                                              (apply #'make-option :backend backend o))
+                                            options))))
+    (values (parse cmd argv :backend backend))))
+
+(deftest env-boolean-rule
+  (dolist (s '(nil "" "0" "false" "FALSE" "no" "Off" " 0 "))
+    (ok (null (stack-cli:env-boolean s)) (format nil "~s is false" s)))
+  (dolist (s '("1" "true" "yes" "on" "anything"))
+    (ok (eq t (stack-cli:env-boolean s)) (format nil "~s is true" s))))
+
+(deftest-parametrize env-flag-per-backend
+    ((name) :ids ("clingon" "adopt")
+     (:clingon)
+     (:adopt))
+  (let ((backend (%backend name))
+        (spec '((:name "verbose" :long "verbose" :kind :flag :env "CLI_PROTOCOL_TEST_FLAG"))))
+    (loop for (value expected) in '(("0" nil) ("false" nil) ("no" nil) ("off" nil)
+                                    ("" nil) ("1" t) ("yes" t) ("true" t))
+          do (with-env ("CLI_PROTOCOL_TEST_FLAG" value)
+               (ok (eq expected (getf (%parse-with backend spec '()) :verbose))
+                   (format nil "~a env ~s → ~a" name value expected))))
+    (with-env ("CLI_PROTOCOL_TEST_FLAG" "0")
+      (ok (eq t (getf (%parse-with backend spec '("--verbose")) :verbose))
+          "argv wins over env"))))
+
+(deftest-parametrize env-value-per-backend
+    ((name) :ids ("clingon" "adopt")
+     (:clingon)
+     (:adopt))
+  (let ((backend (%backend name))
+        (spec '((:name "out" :long "out" :kind :string :env "CLI_PROTOCOL_TEST_OUT"
+                 :default "d"))))
+    (with-env ("CLI_PROTOCOL_TEST_OUT" "from-env")
+      (ok (equal "from-env" (getf (%parse-with backend spec '()) :out)))
+      (ok (equal "cli" (getf (%parse-with backend spec '("--out" "cli")) :out))))
+    (with-env ("CLI_PROTOCOL_TEST_OUT" "")
+      (ok (equal "d" (getf (%parse-with backend spec '()) :out))))))
+
+(deftest-parametrize handler-errors-pass-through
+    ((name) :ids ("clingon" "adopt")
+     (:clingon)
+     (:adopt))
+  (let* ((backend (%backend name))
+         (cmd (make-command :name "x" :backend backend
+                            :options (list (make-option :backend backend :name "v"
+                                                        :long "v" :kind :flag))
+                            :handler (lambda (o f)
+                                       (declare (ignore o f))
+                                       (error 'file-error :pathname "nope")))))
+    (ok (eq :ok (handler-case (run cmd :argv '() :backend backend)
+                  (stack-cli:cli-parse-error () :wrapped)
+                  (file-error () :ok)))
+        "handler's file-error reaches the caller")
+    (let ((e (handler-case (run cmd :argv '("--nope") :backend backend)
+               (stack-cli:cli-parse-error (e) e))))
+      (ok (typep e 'stack-cli:cli-parse-error) "unknown option is a cli-parse-error")
+      (ok (typep (stack-cli:cli-parse-error-cause e) 'error) "cause is the backend's condition"))
+    (let ((e (handler-case (parse cmd '("--nope") :backend backend)
+               (stack-cli:cli-parse-error (e) e))))
+      (ok (typep (stack-cli:cli-parse-error-cause e) 'error) "parse keeps the cause too"))))
+
+(deftest-parametrize required-option-per-backend
+    ((name) :ids ("clingon" "adopt")
+     (:clingon)
+     (:adopt))
+  (let* ((backend (%backend name))
+         (spec '((:name "out" :long "out" :kind :string :required t
+                  :env "CLI_PROTOCOL_TEST_REQ"))))
+    (with-env ("CLI_PROTOCOL_TEST_REQ" "")
+      (let ((e (handler-case (%parse-with backend spec '())
+                 (stack-cli:cli-missing-option (e) e))))
+        (ok (typep e 'stack-cli:cli-parse-error) "missing → cli-parse-error")
+        (ok (equal "out" (stack-cli:cli-option-long (stack-cli:cli-missing-option-option e)))
+            "condition names the option"))
+      (ok (equal "f" (getf (%parse-with backend spec '("--out" "f")) :out)) "given")
+      (let ((cmd (make-command :name "x" :backend backend
+                               :options (list (apply #'make-option :backend backend (first spec)))
+                               :handler (lambda (o f) (declare (ignore f)) (getf o :out)))))
+        (ok (signals (run cmd :argv '() :backend backend) 'stack-cli:cli-missing-option)
+            "run checks too")))
+    (with-env ("CLI_PROTOCOL_TEST_REQ" "e")
+      (ok (equal "e" (getf (%parse-with backend spec '()) :out)) "from env"))
+    (ok (equal "d" (getf (%parse-with backend '((:name "out" :long "out" :kind :string
+                                                 :required t :default "d"))
+                                      '())
+                         :out))
+        "from default")))
+
+(deftest required-help-skips-check
+  (let ((backend (%backend :clingon)))
+    (ok (getf (let ((*standard-output* (make-broadcast-stream)))
+                (parse (make-command :name "x" :backend backend
+                                     :options (list (make-option :backend backend
+                                                                 :name "out" :long "out"
+                                                                 :kind :string :required t)))
+                       '("--help") :backend backend))
+              :help)
+        "--help skips the required check")
+    (ok (search "(required)"
+                (with-output-to-string (s)
+                  (stack-cli:format-usage
+                   (make-command :name "x" :backend backend
+                                 :options (list (make-option :backend backend :name "out"
+                                                             :long "out" :kind :string
+                                                             :required t)))
+                   :stream s :backend backend))))))
+
+(defun %contract-app (backend &key (handler (lambda (o f) (declare (ignore f)) o)))
+  (make-command :name "app" :version "1.2.3" :backend backend
+                :options (mapcar (lambda (o) (apply #'make-option :backend backend o))
+                                 '((:name "flag" :long "flag" :kind :flag)
+                                   (:name "bool" :long "bool" :kind :boolean)
+                                   (:name "yes" :long "yes" :kind :boolean/true)
+                                   (:name "no" :long "no" :kind :boolean/false
+                                    :default t)
+                                   (:name "n" :long "n" :kind :integer)
+                                   (:name "count" :long "count" :kind :counter)
+                                   (:name "tag" :long "tag" :kind :list)
+                                   (:name "color" :long "color" :kind :choice
+                                    :choices ("red" "blue"))
+                                   (:name "s" :long "s" :kind :string)))
+                :handler handler))
+
+(defun %run-quiet (cmd argv backend)
+  "RUN → (values result-or-condition printed-text)."
+  (let* ((out (make-string-output-stream))
+         (r (handler-case (let ((*standard-output* out))
+                            (run cmd :argv argv :backend backend :styles '(:posix)))
+              (stack-cli:cli-error (e) e))))
+    (values r (get-output-stream-string out))))
+
+(deftest-parametrize backend-contract
+    ((name) :ids ("clingon" "adopt")
+     (:clingon)
+     (:adopt))
+  (let* ((backend (%backend name))
+         (app (%contract-app backend)))
+    (testing "--help prints usage and signals cli-help-requested"
+      (multiple-value-bind (c text) (%run-quiet app '("--help") backend)
+        (ok (typep c 'cli-help-requested))
+        (ok (eql 0 (cli-exit-code c)))
+        (ok (search "--color" text))))
+    (testing "--version prints the version"
+      (multiple-value-bind (c text) (%run-quiet app '("--version") backend)
+        (ok (typep c 'cli-version-requested))
+        (ok (search "1.2.3" text))))
+    (testing "parse reports :help only when given"
+      (let ((o (parse app '() :backend backend)))
+        (ok (not (loop for k in o by #'cddr thereis (member k '(:help :version)))))))
+    (testing "no handler is a cli-usage-error"
+      (ok (typep (%run-quiet (%contract-app backend :handler nil) '() backend)
+                 'stack-cli:cli-usage-error)))
+    (testing "kinds"
+      (let ((o (run app :backend backend :styles '(:posix)
+                        :argv '("--flag" "--bool" "false" "--yes" "--no" "--n" "7"
+                                "--count" "--count" "--tag" "a" "--tag" "b"
+                                "--color" "blue" "--s" "x"))))
+        (ok (eq t (getf o :flag)))
+        (ok (null (getf o :bool)) "--bool false is NIL")
+        (ok (eq t (getf o :yes)))
+        (ok (null (getf o :no)) ":boolean/false given sets NIL")
+        (ok (eql 7 (getf o :n)))
+        (ok (eql 2 (getf o :count)))
+        (ok (equal '("a" "b") (getf o :tag)))
+        (ok (equal "blue" (getf o :color)))
+        (ok (equal "x" (getf o :s))))
+      (let ((o (run app :backend backend :styles '(:posix) :argv '("--bool" "true"))))
+        (ok (eq t (getf o :bool)))
+        (ok (eq t (getf o :no)) ":boolean/false default T when absent"))
+      (ok (typep (%run-quiet app '("--color" "green") backend) 'stack-cli:cli-parse-error)
+          "bad choice is a cli-parse-error"))))
+
+(deftest clingon-subcommand-sees-parent-options
+  (let* ((backend (%backend :clingon))
+         (mk (lambda (&rest o) (apply #'make-option :backend backend o)))
+         (seen nil)
+         (app (make-command
+               :name "app" :backend backend
+               :options (list (funcall mk :name "verbose" :long "verbose" :kind :flag))
+               :subcommands
+               (list (make-command :name "sub" :backend backend
+                                   :options (list (funcall mk :name "x" :long "x"
+                                                              :kind :string))
+                                   :handler (lambda (o f) (declare (ignore f))
+                                              (setf seen o)))
+                     (make-command :name "other" :backend backend
+                                   :options (list (funcall mk :name "y" :long "y"
+                                                              :kind :string))
+                                   :handler (lambda (o f) (declare (ignore o f)))))))
+         (argv '("--verbose" "sub" "--x" "1")))
+    (run app :argv argv :backend backend :styles '(:posix))
+    (let ((parsed (parse app argv :backend backend :styles '(:posix))))
+      (ok (eq t (getf seen :verbose)) "sub handler sees the parent's --verbose")
+      (ok (eq t (getf parsed :verbose)) "parse agrees")
+      (ok (equal "1" (getf seen :x)))
+      (ok (equal seen parsed) "run and parse give the same plist")
+      (ok (eq :absent (getf parsed :y :absent)) "sibling options are absent"))))

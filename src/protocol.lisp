@@ -55,7 +55,8 @@ a list of choice strings, or NIL.")
   (:documentation "Parse + invoke handler. Return handler value. Built-in
    --help / --version: write the usage / version to *STANDARD-OUTPUT* and
    signal CLI-HELP-REQUESTED / CLI-VERSION-REQUESTED (CLI-EXIT, code 0)
-   instead of calling the handler."))
+   instead of calling the handler. Only the parse step runs inside
+   WITH-PARSE-ERRORS: the handler's conditions reach the caller unchanged."))
 
 (defgeneric backend-format-usage (backend command &key stream styles)
   (:documentation "Write help to STREAM."))
@@ -80,6 +81,33 @@ not as a keyword (#11)."
            :message "*cli-backend* unbound — load cli-backend-clingon"))
   (apply #'backend-make-command backend (%without-backend keys)))
 
+(defmacro with-parse-errors (&body body)
+  "Run BODY, a backend's parse step: an ERROR that is not a CLI-ERROR is resignalled
+as a CLI-PARSE-ERROR with the original as its CAUSE. Backends wrap parsing only,
+never the user's handler."
+  `(handler-bind ((error (lambda (e)
+                           (unless (typep e 'cli-error)
+                             (error 'cli-parse-error :message (princ-to-string e)
+                                                     :cause e)))))
+     ,@body))
+
+(defun check-required-options (options plist)
+  "Signal CLI-MISSING-OPTION for the first :REQUIRED option of OPTIONS (the
+matched command's lineage) whose key in the parsed PLIST is NIL. No check when
+PLIST reports :HELP or :VERSION. Backends call it after parsing, before the
+handler."
+  (unless (or (getf plist :help) (getf plist :version))
+    (dolist (o options)
+      (when (and (cli-option-required o) (null (getf plist (cli-option-key o))))
+        (error 'cli-missing-option
+               :option o
+               :message (format nil "missing required option --~a"
+                                (cli-option-long o)))))))
+
+(defun option-help-text (help required)
+  "Usage text of an option for a backend: HELP, marked \"(required)\" when REQUIRED."
+  (format nil "~a~:[~; (required)~]" (or help "") required))
+
 (defun %collect-options (command)
   "Flatten options from COMMAND and its subcommands (for dialect index)."
   (labels ((walk (cmd)
@@ -94,11 +122,8 @@ not as a keyword (#11)."
            :message "*cli-backend* unbound — load cli-backend-clingon"))
   (let* ((opts (%collect-options command))
          (posix (normalize-argv argv :styles styles :options opts)))
-    (handler-case
-        (backend-parse backend command posix)
-      (cli-error (e) (error e))
-      (error (e)
-        (error 'cli-parse-error :message (princ-to-string e))))))
+    (with-parse-errors
+        (backend-parse backend command posix))))
 
 (defun run (command &key (argv (uiop:command-line-arguments))
                       (styles *cli-option-styles*)
@@ -109,12 +134,7 @@ not as a keyword (#11)."
            :message "*cli-backend* unbound — load cli-backend-clingon"))
   (let* ((opts (%collect-options command))
          (posix (normalize-argv argv :styles styles :options opts)))
-    (handler-case
-        (backend-run backend command posix)
-      (cli-exit (e) (error e))
-      (cli-error (e) (error e))
-      (error (e)
-        (error 'cli-parse-error :message (princ-to-string e))))))
+    (backend-run backend command posix)))
 
 (defun main (command &key (argv (uiop:command-line-arguments))
                        (styles *cli-option-styles*)

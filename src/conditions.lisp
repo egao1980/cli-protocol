@@ -6,7 +6,14 @@
   (:report (lambda (c s)
              (format s "~@[~a~]" (cli-error-message c)))))
 
-(define-condition cli-parse-error (cli-error) ())
+(define-condition cli-parse-error (cli-error)
+  ((cause :initarg :cause :reader cli-parse-error-cause :initform nil
+          :documentation "The backend condition this error stands for, or NIL.")))
+
+(define-condition cli-missing-option (cli-parse-error)
+  ((option :initarg :option :reader cli-missing-option-option
+           :documentation "The required CLI-OPTION that got no value."))
+  (:documentation "A :REQUIRED option has no value from argv, :ENV or :DEFAULT."))
 (define-condition cli-usage-error (cli-error) ())
 
 (define-condition cli-exit (cli-error)

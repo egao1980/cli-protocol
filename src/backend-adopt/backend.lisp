@@ -12,15 +12,26 @@
 (defun %option-key (name key)
   (or key (intern (string-upcase (string name)) :keyword)))
 
-(defun %takes-value-p (kind)
-  (cli-protocol::%option-takes-value-p kind))
-
 (defun %adopt-reduce (kind)
   (case kind
     ((:flag :boolean/true) (lambda (old) (declare (ignore old)) t))
+    (:boolean/false (lambda (old) (declare (ignore old)) nil))
     (:counter (lambda (old) (1+ (or old 0))))
     ((:list) #'adopt:collect)
     (otherwise #'adopt:last)))
+
+(defun %parse-boolean (string)
+  "--opt VALUE for :boolean, as clingon reads it: 1 and true (any case) are T."
+  (and (member string '("1" "true") :test #'string-equal) t))
+
+(defun %builtin-options (options)
+  "adopt options for the built-in --help and --version (as clingon has), unless
+OPTIONS already use those long names."
+  (loop for (key long help) in '((:help "help" "display usage information and exit")
+                                 (:version "version" "display version and exit"))
+        unless (find long options :key #'cli-option-long :test #'equal)
+          collect (adopt:make-option key :long long :help help :result-key key
+                                         :reduce (constantly t))))
 
 (defun %choice-key (choices)
   "Adopt :key for :choice / :enum: the value (or the :enum alist value);
@@ -37,26 +48,58 @@ anything else is a CLI-PARSE-ERROR."
             ((consp hit) (cdr hit))
             (t hit)))))
 
+(defvar +unset+ (make-symbol "UNSET")
+  "Initial value of an option with :ENV: not given on the command line.")
+
+(defun %env-convert (kind key string)
+  "STRING from the environment → the option's value, as clingon reads it."
+  (case kind
+    ((:flag :boolean/true :boolean) (env-boolean string))
+    (:boolean/false nil)
+    (:counter (parse-integer string))
+    (:list (list (funcall key string)))
+    (otherwise (funcall key string))))
+
+(defun %env-wrap (reduce env kind key default)
+  "(values reduce finally) for an option with ENV: given on argv wins, then the
+first set variable of ENV, then DEFAULT."
+  (values (lambda (old &rest args)
+            (apply reduce (if (eq old +unset+) default old) args))
+          (lambda (value)
+            (if (eq value +unset+)
+                (let ((s (option-env-value env)))
+                  (if s (%env-convert kind key s) default))
+                value))))
+
 (defmethod backend-make-option ((backend adopt-backend)
                                 &key name short long kind default required env help key
                                   choices complete)
   (let* ((k (%option-key name key))
          (long-name (or long (when name (string-downcase (string name)))))
-         (takes (%takes-value-p kind))
-         (native (apply #'adopt:make-option
-                        k
-                        :help (or help "")
-                        :result-key k
-                        :reduce (%adopt-reduce kind)
-                        (append
-                         (when short (list :short short))
-                         (when long-name (list :long long-name))
-                         (when takes (list :parameter "VALUE"))
-                         (when (and takes (eq kind :integer))
-                           (list :key #'parse-integer))
-                         (when (and takes choices (member kind '(:choice :enum)))
-                           (list :key (%choice-key choices)))
-                         (when default (list :initial-value default))))))
+         (takes (option-takes-value-p kind))
+         (key-fn (cond ((not takes) #'identity)
+                       ((eq kind :integer) #'parse-integer)
+                       ((eq kind :boolean) #'%parse-boolean)
+                       ((and choices (member kind '(:choice :enum)))
+                        (%choice-key choices))
+                       (t #'identity)))
+         (native
+           (multiple-value-bind (reduce finally)
+               (if env
+                   (%env-wrap (%adopt-reduce kind) env kind key-fn default)
+                   (values (%adopt-reduce kind) #'identity))
+             (apply #'adopt:make-option
+                    k
+                    :help (option-help-text help required)
+                    :result-key k
+                    :reduce reduce
+                    :finally finally
+                    (append
+                     (when short (list :short short))
+                     (when long-name (list :long long-name))
+                     (when takes (list :parameter "VALUE" :key key-fn))
+                     (cond (env (list :initial-value +unset+))
+                           (default (list :initial-value default))))))))
     (make-instance 'cli-option
                    :name name
                    :short short
@@ -90,25 +133,40 @@ anything else is a CLI-PARSE-ERROR."
                  :summary (or description "")
                  :usage "[options]"
                  :help (or description "")
-                 :contents (mapcar #'cli-option-backend options))))
+                 :contents (append (mapcar #'cli-option-backend options) (%builtin-options options)))))
     (setf (cli-command-backend cmd) iface)
     cmd))
 
 (defmethod backend-parse ((backend adopt-backend) (command cli-command) argv)
   ;; adopt:parse-options → (values free-args results-hash) — opposite of our DX.
+  ;; Built-in --help / --version are reported only when given, as clingon does.
   (multiple-value-bind (free results)
-      (adopt:parse-options (cli-command-backend command) argv)
-    (let ((opts nil))
-      (maphash (lambda (k v) (setf opts (list* k v opts))) results)
+      (with-parse-errors (adopt:parse-options (cli-command-backend command) argv))
+    (let ((opts (loop for k being the hash-keys of results using (hash-value v)
+                      unless (and (member k '(:help :version)) (null v)
+                                  (not (find k (cli-command-options command)
+                                             :key #'cli-option-key)))
+                        nconc (list k v))))
+      (check-required-options (cli-command-options command) opts)
       (values opts free))))
 
 (defmethod backend-run ((backend adopt-backend) (command cli-command) argv)
   (multiple-value-bind (opts free)
       (backend-parse backend command argv)
-    (let ((handler (cli-command-handler command)))
-      (if handler
-          (funcall handler opts free)
-          (values opts free)))))
+    (let ((handler (cli-command-handler command))
+          (name (string (cli-command-name command))))
+      (cond
+        ((getf opts :help)
+         (backend-format-usage backend command :stream *standard-output*)
+         (error 'cli-help-requested :command-name name))
+        ((getf opts :version)
+         (format *standard-output* "~a version ~a~&" name
+                 (or (cli-command-version command) "0.0.0"))
+         (error 'cli-version-requested :command-name name))
+        ((null handler)
+         (error 'cli-usage-error
+                :message (format nil "no handler for command ~a" name)))
+        (t (funcall handler opts free))))))
 
 (defmethod backend-format-usage ((backend adopt-backend) (command cli-command)
                                  &key (stream *standard-output*) styles)

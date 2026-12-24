@@ -18,13 +18,27 @@
     (:choice (mapcar (lambda (c) (if (consp c) (car c) c)) choices))
     (:enum (mapcar (lambda (c) (if (consp c) c (cons c c))) choices))))
 
+(defclass %env-flag-option (clingon:option-boolean-true)
+  ()
+  (:documentation "clingon flag whose environment value follows ENV-BOOLEAN
+(0 / false / no / off are false)."))
+
+(defmethod clingon:make-option ((kind (eql '%env-flag)) &rest rest)
+  (apply #'make-instance '%env-flag-option rest))
+
+(defmethod clingon:initialize-option ((option %env-flag-option) &key)
+  (call-next-method)
+  (let ((v (option-env-value (clingon:option-env-vars option))))
+    (when v
+      (setf (clingon:option-value option) (if (env-boolean v) :true :false)))))
+
 (defmethod backend-make-option ((backend clingon-backend)
                                 &key name short long kind default required env help key
                                   choices complete)
   (let* ((k (%option-key name key))
          (long-name (or long (when name (string-downcase (string name)))))
          (clingon-kind (case kind
-                         ((:flag :boolean/true) :flag)
+                         ((:flag :boolean/true) (if env '%env-flag :flag))
                          (:boolean/false :boolean/false)
                          (:boolean :boolean)
                          (:counter :counter)
@@ -35,7 +49,7 @@
                          (otherwise :string)))
          (native (apply #'clingon:make-option
                         clingon-kind
-                        :description (or help "")
+                        :description (option-help-text help required)
                         :key k
                         (append
                          (when short (list :short-name short))
@@ -43,7 +57,12 @@
                          (when env (list :env-vars (if (listp env) env (list env))))
                          (when (member clingon-kind '(:choice :enum))
                            (list :items (%clingon-items clingon-kind choices)))
-                         (when default (list :initial-value default))))))
+                         (when default
+                           ;; clingon keeps booleans as :TRUE / :FALSE until finalize.
+                           (list :initial-value
+                                 (if (member kind '(:flag :boolean :boolean/true :boolean/false))
+                                     :true
+                                     default)))))))
     (make-instance 'cli-option
                    :name name
                    :short short
@@ -99,6 +118,31 @@ parent command, and the native command they were given to."
     (when (and (typep cmd '%protocol-command) (%builtin-flags cmd))
       (return (values (%builtin-flags cmd) cmd)))))
 
+(defun %lineage-options (command matched)
+  "Options of the protocol commands from COMMAND (the root) down to the one whose
+native command is MATCHED."
+  (let ((natives (clingon:command-lineage matched)))
+    (labels ((walk (cmd)
+               (when (member (cli-command-backend cmd) natives :test #'eq)
+                 (append (cli-command-options cmd)
+                         (loop for sub in (cli-command-subcommands cmd)
+                               append (walk sub))))))
+      (walk command))))
+
+(defun %matched-command (command matched)
+  "The protocol command in COMMAND's tree whose native command is MATCHED."
+  (labels ((walk (cmd)
+             (if (eq (cli-command-backend cmd) matched)
+                 cmd
+                 (some #'walk (cli-command-subcommands cmd)))))
+    (walk command)))
+
+(defun %options-plist (command matched)
+  "Options plist a handler of MATCHED sees: the options of its lineage (root down
+to MATCHED), sibling subcommands excluded."
+  (loop for o in (%lineage-options command matched)
+        nconc (list (cli-option-key o) (clingon:getopt matched (cli-option-key o)))))
+
 (defun %native-options (options)
   (mapcar #'cli-option-backend options))
 
@@ -118,49 +162,28 @@ parent command, and the native command they were given to."
                              :arguments arguments))
          (native
            (make-instance '%protocol-command
-            :name (string name)
-            :description (or description "")
-            :version (or version "0.0.0")
-            :options (%native-options options)
-            :sub-commands (%native-subcommands subcommands)
-            :handler (lambda (c)
-                       (when handler
-                         (let ((opts nil)
-                               (free (clingon:command-arguments c)))
-                           (dolist (opt options)
-                             (setf opts
-                                   (list* (cli-option-key opt)
-                                          (clingon:getopt c (cli-option-key opt))
-                                          opts)))
-                           (funcall handler opts free)))))))
+                          ;; No native handler: BACKEND-RUN calls the protocol command's handler.
+                          :name (string name)
+                          :description (or description "")
+                          :version (or version "0.0.0")
+                          :options (%native-options options)
+                          :sub-commands (%native-subcommands subcommands))))
     (setf (cli-command-backend cmd) native)
     cmd))
 
 (defmethod backend-parse ((backend clingon-backend) (command cli-command) argv)
   (let* ((native (cli-command-backend command))
-         (matched (clingon:parse-command-line native argv))
-         (opts nil)
-         (free (clingon:command-arguments matched)))
-    ;; Collect opts from matched command's known option keys (walk tree)
-    (labels ((collect (cmd)
-               (dolist (opt (cli-command-options cmd))
-                 (setf opts (list* (cli-option-key opt)
-                                   (clingon:getopt matched (cli-option-key opt))
-                                   opts)))
-               (dolist (sub (cli-command-subcommands cmd))
-                 (collect sub))))
-      (collect command))
-    ;; Built-in --help / --version: reported as :help / :version keys.
-    (let ((flags (%builtin-request matched)))
-      (loop for (k v) on flags by #'cddr
-            do (setf opts (list* k v opts))))
-    (values opts free)))
+         (matched (with-parse-errors (clingon:parse-command-line native argv)))
+         ;; Built-in --help / --version: reported as :help / :version keys.
+         (opts (append (%builtin-request matched) (%options-plist command matched))))
+    (check-required-options (%lineage-options command matched) opts)
+    (values opts (clingon:command-arguments matched))))
 
 (defmethod backend-run ((backend clingon-backend) (command cli-command) argv)
   ;; Do not call clingon:run — it always EXIT/QUIT. Parse + invoke handler ourselves.
   (let* ((native (cli-command-backend command))
-         (matched (clingon:parse-command-line native argv))
-         (handler (clingon:command-handler matched)))
+         (matched (with-parse-errors (clingon:parse-command-line native argv)))
+         (handler (cli-command-handler (%matched-command command matched))))
     (multiple-value-bind (flags cmd) (%builtin-request matched)
       (cond
         ((getf flags :help)
@@ -175,7 +198,9 @@ parent command, and the native command they were given to."
       (error 'cli-usage-error
              :message (format nil "no handler for command ~a"
                               (clingon:command-name matched))))
-    (funcall handler matched)))
+    (let ((opts (%options-plist command matched)))
+      (check-required-options (%lineage-options command matched) opts)
+      (funcall handler opts (clingon:command-arguments matched)))))
 
 (defmethod backend-format-usage ((backend clingon-backend) (command cli-command)
                                  &key (stream *standard-output*) styles)
