@@ -15,9 +15,23 @@
 (defun %adopt-reduce (kind)
   (case kind
     ((:flag :boolean/true) (lambda (old) (declare (ignore old)) t))
+    (:boolean/false (lambda (old) (declare (ignore old)) nil))
     (:counter (lambda (old) (1+ (or old 0))))
     ((:list) #'adopt:collect)
     (otherwise #'adopt:last)))
+
+(defun %parse-boolean (string)
+  "--opt VALUE for :boolean, as clingon reads it: 1 and true (any case) are T."
+  (and (member string '("1" "true") :test #'string-equal) t))
+
+(defun %builtin-options (options)
+  "adopt options for the built-in --help and --version (as clingon has), unless
+OPTIONS already use those long names."
+  (loop for (key long help) in '((:help "help" "display usage information and exit")
+                                 (:version "version" "display version and exit"))
+        unless (find long options :key #'cli-option-long :test #'equal)
+          collect (adopt:make-option key :long long :help help :result-key key
+                                         :reduce (constantly t))))
 
 (defun %choice-key (choices)
   "Adopt :key for :choice / :enum: the value (or the :enum alist value);
@@ -65,6 +79,7 @@ first set variable of ENV, then DEFAULT."
          (takes (option-takes-value-p kind))
          (key-fn (cond ((not takes) #'identity)
                        ((eq kind :integer) #'parse-integer)
+                       ((eq kind :boolean) #'%parse-boolean)
                        ((and choices (member kind '(:choice :enum)))
                         (%choice-key choices))
                        (t #'identity)))
@@ -118,26 +133,40 @@ first set variable of ENV, then DEFAULT."
                  :summary (or description "")
                  :usage "[options]"
                  :help (or description "")
-                 :contents (mapcar #'cli-option-backend options))))
+                 :contents (append (mapcar #'cli-option-backend options) (%builtin-options options)))))
     (setf (cli-command-backend cmd) iface)
     cmd))
 
 (defmethod backend-parse ((backend adopt-backend) (command cli-command) argv)
   ;; adopt:parse-options → (values free-args results-hash) — opposite of our DX.
+  ;; Built-in --help / --version are reported only when given, as clingon does.
   (multiple-value-bind (free results)
       (with-parse-errors (adopt:parse-options (cli-command-backend command) argv))
     (let ((opts (loop for k being the hash-keys of results using (hash-value v)
-                      nconc (list k v))))
+                      unless (and (member k '(:help :version)) (null v)
+                                  (not (find k (cli-command-options command)
+                                             :key #'cli-option-key)))
+                        nconc (list k v))))
       (check-required-options (cli-command-options command) opts)
       (values opts free))))
 
 (defmethod backend-run ((backend adopt-backend) (command cli-command) argv)
   (multiple-value-bind (opts free)
       (backend-parse backend command argv)
-    (let ((handler (cli-command-handler command)))
-      (if handler
-          (funcall handler opts free)
-          (values opts free)))))
+    (let ((handler (cli-command-handler command))
+          (name (string (cli-command-name command))))
+      (cond
+        ((getf opts :help)
+         (backend-format-usage backend command :stream *standard-output*)
+         (error 'cli-help-requested :command-name name))
+        ((getf opts :version)
+         (format *standard-output* "~a version ~a~&" name
+                 (or (cli-command-version command) "0.0.0"))
+         (error 'cli-version-requested :command-name name))
+        ((null handler)
+         (error 'cli-usage-error
+                :message (format nil "no handler for command ~a" name)))
+        (t (funcall handler opts free))))))
 
 (defmethod backend-format-usage ((backend adopt-backend) (command cli-command)
                                  &key (stream *standard-output*) styles)

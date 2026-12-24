@@ -57,7 +57,12 @@
                          (when env (list :env-vars (if (listp env) env (list env))))
                          (when (member clingon-kind '(:choice :enum))
                            (list :items (%clingon-items clingon-kind choices)))
-                         (when default (list :initial-value default))))))
+                         (when default
+                           ;; clingon keeps booleans as :TRUE / :FALSE until finalize.
+                           (list :initial-value
+                                 (if (member kind '(:flag :boolean :boolean/true :boolean/false))
+                                     :true
+                                     default)))))))
     (make-instance 'cli-option
                    :name name
                    :short short
@@ -148,8 +153,8 @@ native command is MATCHED."
             :version (or version "0.0.0")
             :options (%native-options options)
             :sub-commands (%native-subcommands subcommands)
-            :handler (lambda (c)
-                       (when handler
+            :handler (when handler
+                       (lambda (c)
                          (let ((opts nil)
                                (free (clingon:command-arguments c)))
                            (dolist (opt options)

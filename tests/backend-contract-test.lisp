@@ -123,3 +123,68 @@
                                                              :long "out" :kind :string
                                                              :required t)))
                    :stream s :backend backend))))))
+
+(defun %contract-app (backend &key (handler (lambda (o f) (declare (ignore f)) o)))
+  (make-command :name "app" :version "1.2.3" :backend backend
+                :options (mapcar (lambda (o) (apply #'make-option :backend backend o))
+                                 '((:name "flag" :long "flag" :kind :flag)
+                                   (:name "bool" :long "bool" :kind :boolean)
+                                   (:name "yes" :long "yes" :kind :boolean/true)
+                                   (:name "no" :long "no" :kind :boolean/false
+                                    :default t)
+                                   (:name "n" :long "n" :kind :integer)
+                                   (:name "count" :long "count" :kind :counter)
+                                   (:name "tag" :long "tag" :kind :list)
+                                   (:name "color" :long "color" :kind :choice
+                                    :choices ("red" "blue"))
+                                   (:name "s" :long "s" :kind :string)))
+                :handler handler))
+
+(defun %run-quiet (cmd argv backend)
+  "RUN → (values result-or-condition printed-text)."
+  (let* ((out (make-string-output-stream))
+         (r (handler-case (let ((*standard-output* out))
+                            (run cmd :argv argv :backend backend :styles '(:posix)))
+              (stack-cli:cli-error (e) e))))
+    (values r (get-output-stream-string out))))
+
+(deftest-parametrize backend-contract
+    ((name) :ids ("clingon" "adopt")
+     (:clingon)
+     (:adopt))
+  (let* ((backend (%backend name))
+         (app (%contract-app backend)))
+    (testing "--help prints usage and signals cli-help-requested"
+      (multiple-value-bind (c text) (%run-quiet app '("--help") backend)
+        (ok (typep c 'cli-help-requested))
+        (ok (eql 0 (cli-exit-code c)))
+        (ok (search "--color" text))))
+    (testing "--version prints the version"
+      (multiple-value-bind (c text) (%run-quiet app '("--version") backend)
+        (ok (typep c 'cli-version-requested))
+        (ok (search "1.2.3" text))))
+    (testing "parse reports :help only when given"
+      (let ((o (parse app '() :backend backend)))
+        (ok (not (loop for k in o by #'cddr thereis (member k '(:help :version)))))))
+    (testing "no handler is a cli-usage-error"
+      (ok (typep (%run-quiet (%contract-app backend :handler nil) '() backend)
+                 'stack-cli:cli-usage-error)))
+    (testing "kinds"
+      (let ((o (run app :backend backend :styles '(:posix)
+                        :argv '("--flag" "--bool" "false" "--yes" "--no" "--n" "7"
+                                "--count" "--count" "--tag" "a" "--tag" "b"
+                                "--color" "blue" "--s" "x"))))
+        (ok (eq t (getf o :flag)))
+        (ok (null (getf o :bool)) "--bool false is NIL")
+        (ok (eq t (getf o :yes)))
+        (ok (null (getf o :no)) ":boolean/false given sets NIL")
+        (ok (eql 7 (getf o :n)))
+        (ok (eql 2 (getf o :count)))
+        (ok (equal '("a" "b") (getf o :tag)))
+        (ok (equal "blue" (getf o :color)))
+        (ok (equal "x" (getf o :s))))
+      (let ((o (run app :backend backend :styles '(:posix) :argv '("--bool" "true"))))
+        (ok (eq t (getf o :bool)))
+        (ok (eq t (getf o :no)) ":boolean/false default T when absent"))
+      (ok (typep (%run-quiet app '("--color" "green") backend) 'stack-cli:cli-parse-error)
+          "bad choice is a cli-parse-error"))))
