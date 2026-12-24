@@ -10,10 +10,10 @@ Register-ArgumentCompleter -Native -CommandName 'demo' -ScriptBlock {
                 @{ Name = 'remote'; Help = 'Manage remotes' }
             )
             Options = @(
-                @{ Names = @('--verbose', '-v'); Help = 'Print more'; Value = 'flag'; Choices = @() }
-                @{ Names = @('--config'); Help = 'Config file'; Value = 'file'; Choices = @() }
-                @{ Names = @('--help'); Help = 'Show usage and exit'; Value = 'flag'; Choices = @() }
-                @{ Names = @('--version'); Help = 'Show the version and exit'; Value = 'flag'; Choices = @() }
+                @{ Names = @('--verbose', '-v'); Help = 'Print more'; Value = 'flag'; Choices = @(); Repeat = $false }
+                @{ Names = @('--config'); Help = 'Config file'; Value = 'file'; Choices = @(); Repeat = $false }
+                @{ Names = @('--help'); Help = 'Show usage and exit'; Value = 'flag'; Choices = @(); Repeat = $false }
+                @{ Names = @('--version'); Help = 'Show the version and exit'; Value = 'flag'; Choices = @(); Repeat = $false }
             )
             Args = 'command'; ArgChoices = @()
         }
@@ -21,9 +21,9 @@ Register-ArgumentCompleter -Native -CommandName 'demo' -ScriptBlock {
             Commands = @(
             )
             Options = @(
-                @{ Names = @('--count', '-c'); Help = 'Times'; Value = 'any'; Choices = @() }
-                @{ Names = @('--format', '-f'); Help = 'Output format'; Value = 'choice'; Choices = @('json', 'yaml', 'text') }
-                @{ Names = @('--help'); Help = 'Show usage and exit'; Value = 'flag'; Choices = @() }
+                @{ Names = @('--count', '-c'); Help = 'Times'; Value = 'any'; Choices = @(); Repeat = $false }
+                @{ Names = @('--format', '-f'); Help = 'Output format'; Value = 'choice'; Choices = @('json', 'yaml', 'text'); Repeat = $false }
+                @{ Names = @('--help'); Help = 'Show usage and exit'; Value = 'flag'; Choices = @(); Repeat = $false }
             )
             Args = 'none'; ArgChoices = @()
         }
@@ -31,9 +31,9 @@ Register-ArgumentCompleter -Native -CommandName 'demo' -ScriptBlock {
             Commands = @(
             )
             Options = @(
-                @{ Names = @('--output', '-o'); Help = 'Output dir'; Value = 'directory'; Choices = @() }
-                @{ Names = @('--tag'); Help = 'Tag'; Value = 'any'; Choices = @() }
-                @{ Names = @('--help'); Help = 'Show usage and exit'; Value = 'flag'; Choices = @() }
+                @{ Names = @('--output', '-o'); Help = 'Output dir'; Value = 'directory'; Choices = @(); Repeat = $false }
+                @{ Names = @('--tag'); Help = 'Tag'; Value = 'any'; Choices = @(); Repeat = $true }
+                @{ Names = @('--help'); Help = 'Show usage and exit'; Value = 'flag'; Choices = @(); Repeat = $false }
             )
             Args = 'file'; ArgChoices = @()
         }
@@ -43,7 +43,7 @@ Register-ArgumentCompleter -Native -CommandName 'demo' -ScriptBlock {
                 @{ Name = 'remove'; Help = 'Remove a remote' }
             )
             Options = @(
-                @{ Names = @('--help'); Help = 'Show usage and exit'; Value = 'flag'; Choices = @() }
+                @{ Names = @('--help'); Help = 'Show usage and exit'; Value = 'flag'; Choices = @(); Repeat = $false }
             )
             Args = 'command'; ArgChoices = @()
         }
@@ -51,7 +51,7 @@ Register-ArgumentCompleter -Native -CommandName 'demo' -ScriptBlock {
             Commands = @(
             )
             Options = @(
-                @{ Names = @('--help'); Help = 'Show usage and exit'; Value = 'flag'; Choices = @() }
+                @{ Names = @('--help'); Help = 'Show usage and exit'; Value = 'flag'; Choices = @(); Repeat = $false }
             )
             Args = 'none'; ArgChoices = @()
         }
@@ -59,12 +59,12 @@ Register-ArgumentCompleter -Native -CommandName 'demo' -ScriptBlock {
             Commands = @(
             )
             Options = @(
-                @{ Names = @('--help'); Help = 'Show usage and exit'; Value = 'flag'; Choices = @() }
+                @{ Names = @('--help'); Help = 'Show usage and exit'; Value = 'flag'; Choices = @(); Repeat = $false }
             )
             Args = 'choice'; ArgChoices = @('origin', 'upstream')
         }
     }
-    $node = 'demo'; $pending = $null; $ddash = $false
+    $node = 'demo'; $pending = $null; $ddash = $false; $seen = @()
     $words = @($commandAst.CommandElements | Select-Object -Skip 1 |
         Where-Object { $_.Extent.EndOffset -lt $cursorPosition } |
         ForEach-Object { $_.Extent.Text })
@@ -75,7 +75,10 @@ Register-ArgumentCompleter -Native -CommandName 'demo' -ScriptBlock {
         $n = $tree[$node]
         if ($n.Commands | Where-Object { $_.Name -ceq $w }) { $node = "$node $w"; continue }
         $o = $n.Options | Where-Object { $_.Names -ccontains $w }
-        if ($o -and $o.Value -ne 'flag') { $pending = $o }
+        if ($o) {
+            if (-not $o.Repeat) { $seen += $o.Names }
+            if ($o.Value -ne 'flag') { $pending = $o }
+        }
     }
     $n = $tree[$node]
     $match = { param($s) $s.StartsWith($wordToComplete, [StringComparison]::Ordinal) }
@@ -95,11 +98,13 @@ Register-ArgumentCompleter -Native -CommandName 'demo' -ScriptBlock {
     }
     if ($pending) { return & $values $pending.Value $pending.Choices }
     if (-not $ddash -and $wordToComplete.StartsWith('-')) {
-        return $n.Options | ForEach-Object {
-            $help = $_.Help
-            $_.Names | Where-Object { & $match $_ } | ForEach-Object {
-                [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterName', $(if ($help) { $help } else { $_ })) }
-        }
+        return $n.Options |
+            Where-Object { -not ($_.Names | Where-Object { $seen -ccontains $_ }) } |
+            ForEach-Object {
+                $help = $_.Help
+                $_.Names | Where-Object { & $match $_ } | ForEach-Object {
+                    [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterName', $(if ($help) { $help } else { $_ })) }
+            }
     }
     $n.Commands | Where-Object { & $match $_.Name } | ForEach-Object {
         [System.Management.Automation.CompletionResult]::new($_.Name, $_.Name, 'ParameterValue', $(if ($_.Help) { $_.Help } else { $_.Name })) }

@@ -128,22 +128,13 @@ POSIX shells on Windows: NIL (bash.exe there may be the WSL launcher)."
     (uiop:read-file-form (%completion-file "click-bash.sexp")))
   "Click 8 answers, frozen by tests/completion/click_reference.py.")
 
-(defparameter *click-differences*
-  '((("demo" "-v" "-") "--verbose" "-v")
-    (("demo" "greet" "--format" "json" "-") "--format" "-f"))
-  "WORDS → names we offer that Click hides: Click drops options already
-given (not :multiple); the static scripts do not track them.")
-
 (defun %expected (case)
   "Sorted strings our scripts should give for a Click CASE in %FIXTURE-DIR."
   (let* ((items (getf case :items))
-         (type (first (first items)))
-         (names (cond ((equal type "file") '("a.txt" "sub"))
-                      ((equal type "dir") '("sub"))
-                      (t (mapcar #'second items)))))
-    (sort (append (copy-list names)
-                  (copy-list (rest (assoc (getf case :words) *click-differences*
-                                     :test #'equal))))
+         (type (first (first items))))
+    (sort (cond ((equal type "file") (list "a.txt" "sub"))
+                ((equal type "dir") (list "sub"))
+                (t (mapcar #'second items)))
           #'string<)))
 
 (defun %agree-report (shell results)
@@ -157,8 +148,8 @@ given (not :multiple); the static scripts do not track them.")
                            (member (first (first (getf (first r) :items)))
                                    '("file" "dir") :test #'equal))
                          results)))
-    (format t "~&  ~a vs Click: ~d of ~d agree (~d file/dir cases by listing, ~d known differences)~%"
-            shell (+ exact files) (length results) files (length *click-differences*))))
+    (format t "~&  ~a vs Click: ~d of ~d agree (~d file/dir cases by listing)~%"
+            shell (+ exact files) (length results) files)))
 
 (defun %bash-driver (script case)
   (let ((words (getf case :words)))
