@@ -49,7 +49,7 @@
                          (otherwise :string)))
          (native (apply #'clingon:make-option
                         clingon-kind
-                        :description (or help "")
+                        :description (option-help-text help required)
                         :key k
                         (append
                          (when short (list :short-name short))
@@ -113,6 +113,17 @@ parent command, and the native command they were given to."
     (when (and (typep cmd '%protocol-command) (%builtin-flags cmd))
       (return (values (%builtin-flags cmd) cmd)))))
 
+(defun %lineage-options (command matched)
+  "Options of the protocol commands from COMMAND (the root) down to the one whose
+native command is MATCHED."
+  (let ((natives (clingon:command-lineage matched)))
+    (labels ((walk (cmd)
+               (when (member (cli-command-backend cmd) natives :test #'eq)
+                 (append (cli-command-options cmd)
+                         (loop for sub in (cli-command-subcommands cmd)
+                               append (walk sub))))))
+      (walk command))))
+
 (defun %native-options (options)
   (mapcar #'cli-option-backend options))
 
@@ -168,7 +179,9 @@ parent command, and the native command they were given to."
     (let ((flags (%builtin-request matched)))
       (loop for (k v) on flags by #'cddr
             do (setf opts (list* k v opts))))
-    (values opts free)))
+    (progn
+      (check-required-options (%lineage-options command matched) opts)
+      (values opts free))))
 
 (defmethod backend-run ((backend clingon-backend) (command cli-command) argv)
   ;; Do not call clingon:run — it always EXIT/QUIT. Parse + invoke handler ourselves.
@@ -189,7 +202,12 @@ parent command, and the native command they were given to."
       (error 'cli-usage-error
              :message (format nil "no handler for command ~a"
                               (clingon:command-name matched))))
-    (funcall handler matched)))
+    (progn
+      (check-required-options
+       (%lineage-options command matched)
+       (loop for o in (%lineage-options command matched)
+             nconc (list (cli-option-key o) (clingon:getopt matched (cli-option-key o)))))
+      (funcall handler matched))))
 
 (defmethod backend-format-usage ((backend clingon-backend) (command cli-command)
                                  &key (stream *standard-output*) styles)

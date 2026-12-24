@@ -79,3 +79,47 @@
     (let ((e (handler-case (parse cmd '("--nope") :backend backend)
                (stack-cli:cli-parse-error (e) e))))
       (ok (typep (stack-cli:cli-parse-error-cause e) 'error) "parse keeps the cause too"))))
+
+(deftest-parametrize required-option-per-backend
+    ((name) :ids ("clingon" "adopt")
+     (:clingon)
+     (:adopt))
+  (let* ((backend (%backend name))
+         (spec '((:name "out" :long "out" :kind :string :required t
+                  :env "CLI_PROTOCOL_TEST_REQ"))))
+    (with-env ("CLI_PROTOCOL_TEST_REQ" "")
+      (let ((e (handler-case (%parse-with backend spec '())
+                 (stack-cli:cli-missing-option (e) e))))
+        (ok (typep e 'stack-cli:cli-parse-error) "missing → cli-parse-error")
+        (ok (equal "out" (stack-cli:cli-option-long (stack-cli:cli-missing-option-option e)))
+            "condition names the option"))
+      (ok (equal "f" (getf (%parse-with backend spec '("--out" "f")) :out)) "given")
+      (let ((cmd (make-command :name "x" :backend backend
+                               :options (list (apply #'make-option :backend backend (first spec)))
+                               :handler (lambda (o f) (declare (ignore f)) (getf o :out)))))
+        (ok (signals (run cmd :argv '() :backend backend) 'stack-cli:cli-missing-option)
+            "run checks too")))
+    (with-env ("CLI_PROTOCOL_TEST_REQ" "e")
+      (ok (equal "e" (getf (%parse-with backend spec '()) :out)) "from env"))
+    (ok (equal "d" (getf (%parse-with backend '((:name "out" :long "out" :kind :string
+                                                 :required t :default "d"))
+                                      '())
+                         :out))
+        "from default")))
+
+(deftest required-help-skips-check
+  (let ((backend (%backend :clingon)))
+    (ok (getf (%quiet-parse (make-command :name "x" :backend backend
+                                          :options (list (make-option :backend backend
+                                                                      :name "out" :long "out"
+                                                                      :kind :string :required t)))
+                            '("--help"))
+              :help))
+    (ok (search "(required)"
+                (with-output-to-string (s)
+                  (stack-cli:format-usage
+                   (make-command :name "x" :backend backend
+                                 :options (list (make-option :backend backend :name "out"
+                                                             :long "out" :kind :string
+                                                             :required t)))
+                   :stream s :backend backend))))))

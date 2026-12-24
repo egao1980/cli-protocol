@@ -91,6 +91,23 @@ never the user's handler."
                                                      :cause e)))))
      ,@body))
 
+(defun check-required-options (options plist)
+  "Signal CLI-MISSING-OPTION for the first :REQUIRED option of OPTIONS (the
+matched command's lineage) whose key in the parsed PLIST is NIL. No check when
+PLIST reports :HELP or :VERSION. Backends call it after parsing, before the
+handler."
+  (unless (or (getf plist :help) (getf plist :version))
+    (dolist (o options)
+      (when (and (cli-option-required o) (null (getf plist (cli-option-key o))))
+        (error 'cli-missing-option
+               :option o
+               :message (format nil "missing required option --~a"
+                                (cli-option-long o)))))))
+
+(defun option-help-text (help required)
+  "Usage text of an option for a backend: HELP, marked \"(required)\" when REQUIRED."
+  (format nil "~a~:[~; (required)~]" (or help "") required))
+
 (defun %collect-options (command)
   "Flatten options from COMMAND and its subcommands (for dialect index)."
   (labels ((walk (cmd)

@@ -75,7 +75,7 @@ first set variable of ENV, then DEFAULT."
                    (values (%adopt-reduce kind) #'identity))
              (apply #'adopt:make-option
                     k
-                    :help (or help "")
+                    :help (option-help-text help required)
                     :result-key k
                     :reduce reduce
                     :finally finally
@@ -126,8 +126,9 @@ first set variable of ENV, then DEFAULT."
   ;; adopt:parse-options → (values free-args results-hash) — opposite of our DX.
   (multiple-value-bind (free results)
       (with-parse-errors (adopt:parse-options (cli-command-backend command) argv))
-    (let ((opts nil))
-      (maphash (lambda (k v) (setf opts (list* k v opts))) results)
+    (let ((opts (loop for k being the hash-keys of results using (hash-value v)
+                      nconc (list k v))))
+      (check-required-options (cli-command-options command) opts)
       (values opts free))))
 
 (defmethod backend-run ((backend adopt-backend) (command cli-command) argv)

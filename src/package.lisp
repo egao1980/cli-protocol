@@ -63,6 +63,10 @@
            #:env-boolean
            #:option-env-value
            #:cli-parse-error-cause
-           #:with-parse-errors))
+           #:with-parse-errors
+           #:cli-missing-option
+           #:cli-missing-option-option
+           #:check-required-options
+           #:option-help-text))
 
 (in-package #:cli-protocol)
