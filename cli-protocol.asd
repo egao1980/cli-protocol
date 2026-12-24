@@ -15,7 +15,7 @@
   :in-order-to ((test-op (test-op "cli-protocol/tests"))))
 
 (defsystem "cli-protocol/tests"
-  :depends-on ("cli-protocol" "cli-backend-clingon" "cli-backend-adopt" "rove")
+  :depends-on ("cli-protocol" "cli-backend-clingon" "cli-backend-adopt" (:version "rove" "0.15.1") (:version "rove-fixtures" "0.1.2"))
   :pathname "tests"
   :serial t
   :components ((:file "package")
