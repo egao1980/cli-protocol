@@ -152,7 +152,7 @@ parent command, and the native command they were given to."
 
 (defmethod backend-parse ((backend clingon-backend) (command cli-command) argv)
   (let* ((native (cli-command-backend command))
-         (matched (clingon:parse-command-line native argv))
+         (matched (with-parse-errors (clingon:parse-command-line native argv)))
          (opts nil)
          (free (clingon:command-arguments matched)))
     ;; Collect opts from matched command's known option keys (walk tree)
@@ -173,7 +173,7 @@ parent command, and the native command they were given to."
 (defmethod backend-run ((backend clingon-backend) (command cli-command) argv)
   ;; Do not call clingon:run — it always EXIT/QUIT. Parse + invoke handler ourselves.
   (let* ((native (cli-command-backend command))
-         (matched (clingon:parse-command-line native argv))
+         (matched (with-parse-errors (clingon:parse-command-line native argv)))
          (handler (clingon:command-handler matched)))
     (multiple-value-bind (flags cmd) (%builtin-request matched)
       (cond

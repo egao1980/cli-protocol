@@ -6,7 +6,9 @@
   (:report (lambda (c s)
              (format s "~@[~a~]" (cli-error-message c)))))
 
-(define-condition cli-parse-error (cli-error) ())
+(define-condition cli-parse-error (cli-error)
+  ((cause :initarg :cause :reader cli-parse-error-cause :initform nil
+          :documentation "The backend condition this error stands for, or NIL.")))
 (define-condition cli-usage-error (cli-error) ())
 
 (define-condition cli-exit (cli-error)

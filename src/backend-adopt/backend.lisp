@@ -125,7 +125,7 @@ first set variable of ENV, then DEFAULT."
 (defmethod backend-parse ((backend adopt-backend) (command cli-command) argv)
   ;; adopt:parse-options → (values free-args results-hash) — opposite of our DX.
   (multiple-value-bind (free results)
-      (adopt:parse-options (cli-command-backend command) argv)
+      (with-parse-errors (adopt:parse-options (cli-command-backend command) argv))
     (let ((opts nil))
       (maphash (lambda (k v) (setf opts (list* k v opts))) results)
       (values opts free))))

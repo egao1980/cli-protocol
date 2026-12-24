@@ -61,6 +61,8 @@
            #:completion-shells
            #:option-takes-value-p
            #:env-boolean
-           #:option-env-value))
+           #:option-env-value
+           #:cli-parse-error-cause
+           #:with-parse-errors))
 
 (in-package #:cli-protocol)

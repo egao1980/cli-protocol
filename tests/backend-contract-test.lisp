@@ -56,3 +56,26 @@
       (ok (equal "cli" (getf (%parse-with backend spec '("--out" "cli")) :out))))
     (with-env ("CLI_PROTOCOL_TEST_OUT" "")
       (ok (equal "d" (getf (%parse-with backend spec '()) :out))))))
+
+(deftest-parametrize handler-errors-pass-through
+    ((name) :ids ("clingon" "adopt")
+     (:clingon)
+     (:adopt))
+  (let* ((backend (%backend name))
+         (cmd (make-command :name "x" :backend backend
+                            :options (list (make-option :backend backend :name "v"
+                                                        :long "v" :kind :flag))
+                            :handler (lambda (o f)
+                                       (declare (ignore o f))
+                                       (error 'file-error :pathname "nope")))))
+    (ok (eq :ok (handler-case (run cmd :argv '() :backend backend)
+                  (stack-cli:cli-parse-error () :wrapped)
+                  (file-error () :ok)))
+        "handler's file-error reaches the caller")
+    (let ((e (handler-case (run cmd :argv '("--nope") :backend backend)
+               (stack-cli:cli-parse-error (e) e))))
+      (ok (typep e 'stack-cli:cli-parse-error) "unknown option is a cli-parse-error")
+      (ok (typep (stack-cli:cli-parse-error-cause e) 'error) "cause is the backend's condition"))
+    (let ((e (handler-case (parse cmd '("--nope") :backend backend)
+               (stack-cli:cli-parse-error (e) e))))
+      (ok (typep (stack-cli:cli-parse-error-cause e) 'error) "parse keeps the cause too"))))
