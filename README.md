@@ -31,6 +31,18 @@ A token after a known value-taking option is its value, verbatim: `--name -x`, `
 - `run` wraps only parsing: a backend error becomes `cli-parse-error` with the original in `cli-parse-error-cause`; the handler's own conditions reach the caller unchanged (`main` exits 1).
 - A subcommand's handler sees the options of its parents too, as `parse` reports them.
 - New dialect: a `stack-cli:normalize-token` method on its style keyword, listed in `:styles`.
+- `:kind` is an `option-kind`: `:string` (default) `:integer` `:boolean` `:choice` `:enum` `:list` `:flag` `:boolean/true` `:boolean/false` `:counter`. Anything else is a `type-error` at `make-option`. `option-takes-value-p` / `option-repeatable-p` take an option or a kind.
+- A bad `:choice` / `:enum` value → `cli-invalid-choice` (a `cli-parse-error`; readers `-value`, `-choices`, `-option`), with a `use-value` restart.
+
+## Conditions
+
+- `cli-exit` (`cli-help-requested`, `cli-version-requested`) is a `serious-condition`, not an `error`: an `(error …)` clause does not catch a clean exit.
+- `cli-error` → `cli-parse-error` (`cli-missing-option`, `cli-invalid-choice`), `cli-usage-error` (`cli-no-backend`, `cli-unknown-style`, `cli-no-handler`).
+- `cli-no-backend`: no `:backend` and `*cli-backend*` is NIL; `use-value` supplies one.
+
+## Writing a backend
+
+Subclass `cli-backend` and define `backend-native-option` (backend, finished `cli-option`) and `backend-native-command` (backend, finished `cli-command`), each returning the native object, plus `backend-parse`, `backend-run` and `backend-format-usage`. `make-option` / `make-command` fill in the key, long name and help; `format-usage` adds the dialect line. Choice values go through `check-choice`.
 
 ## Shell completion
 

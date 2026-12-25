@@ -334,3 +334,37 @@
         (ok (typep c 'stack-cli:cli-parse-error))
         (ok (typep (cli-protocol:cli-parse-error-cause c) 'condition))
         (ok (not (typep (cli-protocol:cli-parse-error-cause c) 'cli-protocol:cli-error)))))))
+
+;;; A backend defines only the native payloads (#23).
+
+(defclass toy-backend (cli-protocol:cli-backend) ())
+
+(defmethod cli-protocol:backend-native-option ((b toy-backend) option)
+  (list :toy-option (cli-protocol:cli-option-key option)))
+
+(defmethod cli-protocol:backend-native-command ((b toy-backend) command)
+  (list :toy-command (cli-protocol:cli-command-name command)
+        (mapcar #'cli-protocol:cli-option-backend
+                (cli-protocol:cli-command-options command))))
+
+(defmethod cli-protocol:backend-format-usage ((b toy-backend) command &key stream styles)
+  (declare (ignore styles))
+  (format stream "toy usage for ~a~%" (cli-protocol:cli-command-name command)))
+
+(deftest toy-backend-gets-full-objects
+  (let* ((b (make-instance 'toy-backend))
+         (opt (make-option :backend b :name "Out-Dir" :short #\o :kind :string))
+         (cmd (make-command :backend b :name "tool" :options (list opt))))
+    (ok (eq :out-dir (cli-protocol:cli-option-key opt)))
+    (ok (equal "out-dir" (cli-protocol:cli-option-long opt)))
+    (ok (equal "" (cli-protocol:cli-option-help opt)))
+    (ok (eq :string (cli-protocol:cli-option-kind opt)))
+    (ok (equal '(:toy-option :out-dir) (cli-protocol:cli-option-backend opt)))
+    (ok (equal "" (cli-protocol:cli-command-description cmd)))
+    (ok (equal '(:toy-command "tool" ((:toy-option :out-dir)))
+               (cli-protocol:cli-command-backend cmd)))
+    (let ((text (with-output-to-string (s)
+                  (cli-protocol:format-usage cmd :stream s :backend b
+                                                 :styles '(:posix :cmd)))))
+      (ok (search "toy usage for tool" text))
+      (ok (search "Option dialects: --long / -s; /Long (CMD)" text)))))

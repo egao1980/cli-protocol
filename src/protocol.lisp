@@ -44,13 +44,15 @@ a list of choice strings, or NIL.")
   (print-unreadable-object (option stream :type t :identity t)
     (format stream "~a ~s" (cli-option-name option) (cli-option-kind option))))
 
-(defgeneric backend-make-option (backend &key name short long kind default required env help key
-                                 choices complete)
-  (:documentation "LONG = canonical name without -- or / prefix."))
+(defgeneric backend-native-option (backend option)
+  (:documentation "The BACKEND's native option for OPTION, a finished CLI-OPTION (key,
+long name and help already filled in). MAKE-OPTION stores it as the option's
+CLI-OPTION-BACKEND."))
 
-(defgeneric backend-make-command (backend &key name description version options subcommands handler
-                                          arguments)
-  (:documentation "Build backend command; OPTIONS/SUBCOMMANDS are protocol objects."))
+(defgeneric backend-native-command (backend command)
+  (:documentation "The BACKEND's native command for COMMAND, a finished CLI-COMMAND whose
+options and subcommands carry their native payloads. MAKE-COMMAND stores it as
+the command's CLI-COMMAND-BACKEND."))
 
 (defgeneric backend-parse (backend command argv)
   (:documentation "Parse POSIX ARGV → (values options-plist free-args).
@@ -66,7 +68,8 @@ a list of choice strings, or NIL.")
    WITH-PARSE-ERRORS: the handler's conditions reach the caller unchanged."))
 
 (defgeneric backend-format-usage (backend command &key stream styles)
-  (:documentation "Write help to STREAM."))
+  (:documentation "Write the BACKEND's help for COMMAND to STREAM. FORMAT-USAGE adds the
+option dialect line after it."))
 
 (defun %choice-name (choice)
   (if (consp choice) (car choice) choice))
@@ -101,21 +104,42 @@ CLI-NO-BACKEND it signals."
           (check-type value cli-backend)
           value))))
 
-(defun %without-backend (keys)
-  "KEYS without the :BACKEND entry: the backend GFs take it as an argument,
-not as a keyword (#11)."
-  (loop for (k v) on keys by #'cddr
-        unless (eq k :backend) collect k and collect v))
-
-(defun make-option (&rest keys &key (backend *cli-backend*) (kind :string) &allow-other-keys)
-  "Create a CLI-OPTION via BACKEND. KIND is an OPTION-KIND (default :STRING)."
+(defun make-option (&key (backend *cli-backend*) name short long (kind :string) default
+                      required env help key choices complete)
+  "Create a CLI-OPTION and its native option on BACKEND. KIND is an OPTION-KIND
+(default :STRING); LONG defaults to NAME in lower case, KEY to NAME as a keyword."
   (check-type kind option-kind)
-  (apply #'backend-make-option (%require-backend backend) :kind kind
-         (%without-backend keys)))
+  (let ((backend (%require-backend backend))
+        (option (make-instance 'cli-option
+                               :name name
+                               :short short
+                               :long (or long (when name (string-downcase (string name))))
+                               :kind kind
+                               :default default
+                               :required required
+                               :env env
+                               :help (or help "")
+                               :key (or key (intern (string-upcase (string name)) :keyword))
+                               :choices choices
+                               :complete complete)))
+    (setf (cli-option-backend option) (backend-native-option backend option))
+    option))
 
-(defun make-command (&rest keys &key (backend *cli-backend*) &allow-other-keys)
-  "Create a CLI-COMMAND via BACKEND."
-  (apply #'backend-make-command (%require-backend backend) (%without-backend keys)))
+(defun make-command (&key (backend *cli-backend*) name description version options
+                       subcommands handler arguments)
+  "Create a CLI-COMMAND and its native command on BACKEND. OPTIONS and
+SUBCOMMANDS are CLI-OPTIONs and CLI-COMMANDs made for the same backend."
+  (let ((backend (%require-backend backend))
+        (command (make-instance 'cli-command
+                                :name name
+                                :description (or description "")
+                                :version version
+                                :options options
+                                :subcommands subcommands
+                                :handler handler
+                                :arguments arguments)))
+    (setf (cli-command-backend command) (backend-native-command backend command))
+    command))
 
 (defmacro with-parse-errors (&body body)
   "Run BODY, a backend's parse step: an ERROR that is not a CLI-ERROR is resignalled
@@ -187,7 +211,16 @@ handler."
 (defun format-usage (command &key (stream *standard-output*)
                                (styles *cli-option-styles*)
                                (backend *cli-backend*))
-  (backend-format-usage (%require-backend backend) command :stream stream :styles styles))
+  "Write COMMAND's help to STREAM, then the option spellings STYLES accept."
+  (backend-format-usage (%require-backend backend) command :stream stream :styles styles)
+  (terpri stream)
+  (let ((resolved (resolve-option-styles styles)))
+    (format stream "~&Option dialects: --long / -s")
+    (when (member :powershell resolved)
+      (format stream "; -Long (PowerShell)"))
+    (when (member :cmd resolved)
+      (format stream "; /Long (CMD)"))
+    (terpri stream)))
 
 (defun get-option (options key &optional default)
   "KEY in OPTIONS, the plist PARSE returns; DEFAULT when absent."

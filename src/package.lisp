@@ -36,8 +36,8 @@
            #:cli-command-handler
            #:cli-command-backend
 
-           #:backend-make-command
-           #:backend-make-option
+           #:backend-native-command
+           #:backend-native-option
            #:backend-parse
            #:backend-run
            #:backend-format-usage
