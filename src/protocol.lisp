@@ -33,9 +33,16 @@
    (arguments :initarg :arguments :initform nil :reader cli-command-arguments
               :documentation "Free-argument completion hint: :FILE, :DIRECTORY,
 a list of choice strings, or NIL.")
-   (backend :initarg :backend :initform nil :accessor cli-command-backend)
-   (parse-result :initform nil :accessor cli-command-parse-result))
+   (backend :initarg :backend :initform nil :accessor cli-command-backend))
   (:documentation "Protocol-level command tree node."))
+
+(defmethod print-object ((command cli-command) stream)
+  (print-unreadable-object (command stream :type t :identity t)
+    (format stream "~a" (cli-command-name command))))
+
+(defmethod print-object ((option cli-option) stream)
+  (print-unreadable-object (option stream :type t :identity t)
+    (format stream "~a ~s" (cli-option-name option) (cli-option-kind option))))
 
 (defgeneric backend-make-option (backend &key name short long kind default required env help key
                                  choices complete)
@@ -116,15 +123,17 @@ handler."
                      (mapcan #'walk (cli-command-subcommands cmd)))))
     (walk command)))
 
+(defun %posix-argv (command argv styles)
+  "ARGV of any dialect in STYLES as POSIX tokens for COMMAND's options."
+  (normalize-argv argv :styles styles :options (%collect-options command)))
+
 (defun parse (command argv &key (styles *cli-option-styles*) (backend *cli-backend*))
   "Normalize then backend-parse → (values options free-args)."
   (unless backend
     (error 'cli-usage-error
            :message "*cli-backend* unbound — load cli-backend-clingon"))
-  (let* ((opts (%collect-options command))
-         (posix (normalize-argv argv :styles styles :options opts)))
-    (with-parse-errors
-        (backend-parse backend command posix))))
+  (with-parse-errors
+    (backend-parse backend command (%posix-argv command argv styles))))
 
 (defun run (command &key (argv (uiop:command-line-arguments))
                       (styles *cli-option-styles*)
@@ -133,9 +142,7 @@ handler."
   (unless backend
     (error 'cli-usage-error
            :message "*cli-backend* unbound — load cli-backend-clingon"))
-  (let* ((opts (%collect-options command))
-         (posix (normalize-argv argv :styles styles :options opts)))
-    (backend-run backend command posix)))
+  (backend-run backend command (%posix-argv command argv styles)))
 
 (defun main (command &key (argv (uiop:command-line-arguments))
                        (styles *cli-option-styles*)
@@ -166,14 +173,5 @@ handler."
   (backend-format-usage backend command :stream stream :styles styles))
 
 (defun get-option (options key &optional default)
-  "Lookup KEY in options plist or hash-table from PARSE."
-  (cond
-    ((hash-table-p options)
-     (gethash key options default))
-    ((listp options)
-     (getf options key default))
-    (t default)))
-
-(defun free-args (parse-values)
-  "Second value convenience when PARSE result stored as list."
-  (second parse-values))
+  "KEY in OPTIONS, the plist PARSE returns; DEFAULT when absent."
+  (getf options key default))

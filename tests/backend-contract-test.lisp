@@ -258,3 +258,16 @@
                (cmd (make-command :name "x" :backend backend :options (list opt)))
                (free (nth-value 1 (parse cmd '("--o" "1") :backend backend))))
           (ok (eq (null free) (cli-protocol:option-takes-value-p kind))))))))
+
+(deftest-parametrize print-object-shows-name
+    ((name) :ids ("clingon" "adopt")
+     (:clingon)
+     (:adopt))
+  (let* ((backend (%backend name))
+         (opt (make-option :backend backend :name "out" :kind :integer))
+         (cmd (make-command :backend backend :name "tool" :options (list opt))))
+    (ok (search "out" (princ-to-string opt)))
+    (ok (search "INTEGER" (princ-to-string opt)))
+    (ok (search "tool" (princ-to-string cmd)))
+    (ok (eql 7 (get-option (parse cmd '("--out" "7") :backend backend) :out)))
+    (ok (eq :d (get-option '() :out :d)))))

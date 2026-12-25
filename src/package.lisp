@@ -51,8 +51,6 @@
            #:main
            #:format-usage
            #:get-option
-           #:free-args
-
            #:cli-option-choices
            #:cli-option-complete
            #:cli-command-arguments
