@@ -77,3 +77,18 @@ PARSE does not signal it; it reports :HELP T in the options plist."))
   (:documentation "RUN was given the built-in --version: the backend wrote
 the version line to *STANDARD-OUTPUT* and did not call the handler. Exit code
 0. PARSE does not signal it; it reports :VERSION T in the options plist."))
+
+(define-condition cli-completion-error (cli-error)
+  ((cause :initarg :cause :initform nil :reader cli-completion-error-cause
+          :documentation "The condition the completion callback signalled."))
+  (:report (lambda (c s)
+             (format s "completion callback failed~@[: ~a~]"
+                     (cli-completion-error-cause c))))
+  (:documentation "A completion callback (option :COMPLETE or command :ARGUMENTS
+function) signalled an error. COMPLETE-WORDS offers a CONTINUE restart that
+drops that source and returns the other items."))
+
+(define-condition cli-completion-requested (cli-exit) ()
+  (:default-initargs :code 0 :message "completion requested")
+  (:documentation "RUN found the shell callback variable _<PROG>_COMPLETE: it wrote
+the completion items to *STANDARD-OUTPUT* and did not call the handler. Exit code 0."))

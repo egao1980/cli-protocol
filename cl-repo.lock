@@ -36,4 +36,4 @@
   ("cli-backend-clingon.asd"
    "sha256:0089580971949d3a37779e8aca84935ce14ff1b0c29264e0649dd69b1ecc59b2")
   ("cli-protocol.asd"
-   "sha256:2e483be3c476afbd218dbc25da668ed69b38298ef5987b067dfc33da34d3c716")))
+   "sha256:ca7768088802cceaca8ee41cb7dcc89a5760f80c8109258b9dec37d3ae1dd807")))
