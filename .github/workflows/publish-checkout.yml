@@ -3,13 +3,13 @@ name: Publish checkout
 on:
   workflow_dispatch:
     inputs:
-      system:
-        description: "ASDF system to publish (empty → discover from *.asd; set cli-backend-clingon / cli-backend-adopt for the backends)"
+      systems:
+        description: 'JSON array of systems to publish, e.g. ["cli-backend-clingon"] (empty = all three)'
         required: false
         default: ""
         type: string
       version:
-        description: "OCI tag (empty → .asd :version)"
+        description: "OCI tag (empty → each .asd :version; set it only with one system)"
         required: false
         default: ""
         type: string
@@ -21,9 +21,15 @@ on:
 
 jobs:
   publish:
+    strategy:
+      fail-fast: false
+      matrix:
+        # Always one explicit system per leg: with no system the canned publish
+        # mounts same-:version sibling .asd files into cli-protocol (#34).
+        system: ${{ fromJSON(inputs.systems || '["cli-protocol","cli-backend-clingon","cli-backend-adopt"]') }}
     uses: egao1980/cl-repository/.github/workflows/publish-source.yml@main
     with:
-      system: ${{ inputs.system }}
+      system: ${{ matrix.system }}
       version: ${{ inputs.version }}
       packager-version: ${{ inputs.packager_version }}
     permissions:
