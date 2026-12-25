@@ -184,6 +184,57 @@ POSIX shells on Windows: NIL (bash.exe there may be the WSL launcher)."
                    (%agree-report bin results)))
             (uiop:delete-directory-tree dir :validate t))))))
 
+;;; bash: --opt=value as one word, stacked short flags (#16). Expected values
+;;; are ours: Click's bash script has neither case.
+
+(defun %stack-app ()
+  (let ((b (cli-backend-clingon:make-clingon-backend)))
+    (make-command
+     :name "st" :backend b :arguments '("x" "y")
+     :options (list (make-option :backend b :name "verbose" :short #\v :kind :flag)
+                    (make-option :backend b :name "quiet" :short #\q :kind :flag)
+                    (make-option :backend b :name "format" :short #\f :kind :choice
+                                 :choices '("a" "b"))
+                    (make-option :backend b :name "num" :short #\n :kind :integer)))))
+
+(defparameter *bash-word-cases*
+  ;; (words no-equals-wordbreak expected), expected sorted.
+  '((("st" "-vf" "") nil ("a" "b"))
+    (("st" "-fv" "") nil ("x" "y"))
+    (("st" "-vq" "-") nil ("--format" "--help" "--num" "-f" "-n"))
+    (("st" "-vn" "3" "-") nil ("--format" "--help" "--quiet" "-f" "-q"))
+    (("st" "--format=b") t ("--format=b"))
+    (("st" "--format=") t ("--format=a" "--format=b"))
+    (("st" "--format=a" "-") t ("--help" "--num" "--quiet" "--verbose" "-n" "-q" "-v"))
+    (("st" "--format=a" "") t ("x" "y"))
+    (("st" "--format" "=" "a" "-") nil ("--help" "--num" "--quiet" "--verbose" "-n" "-q" "-v"))))
+
+(deftest-parametrize completion-bash-words
+    ((bash) :ids ("bash" "bin-bash-3.2")
+     ("bash")
+     ("/bin/bash"))
+  (let ((bin (%program-path bash)))
+    (if (null bin)
+        (skip (format nil "~a not installed" bash))
+        (let* ((dir (%fixture-dir))
+               (script (merge-pathnames "st.bash" dir)))
+          (unwind-protect
+               (progn
+                 (with-open-file (o script :direction :output :if-exists :supersede)
+                   (cli-protocol:emit-completion (%stack-app) :bash :stream o))
+                 (loop for (words no-equals expected) in *bash-word-cases*
+                       for got = (%lines
+                                  (%run-in dir (list bin "--norc" "--noprofile" "-c"
+                                                     (format nil "source ~a~%~:[~;COMP_WORDBREAKS=${COMP_WORDBREAKS//=}~%~]COMP_WORDS=(~{~a~^ ~})~%COMP_CWORD=~d~%_st_completion~%printf '%s\\n' \"${COMPREPLY[@]}\"~%"
+                                                             (%sh-word (uiop:native-namestring script))
+                                                             no-equals
+                                                             (mapcar #'%sh-word words)
+                                                             (1- (length words))))))
+                       do (ok (equal expected (sort (copy-list got) #'string<))
+                              (format nil "~{~a~^ ~}|~:[~; (no = break)~] → ~{~a~^ ~}"
+                                      words no-equals got))))
+            (uiop:delete-directory-tree dir :validate t))))))
+
 (deftest completion-zsh-live
   (let ((bin (%program-path "zsh"))
         (script (uiop:native-namestring (%completion-file "demo.zsh"))))

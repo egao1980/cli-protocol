@@ -64,6 +64,7 @@ Subclass `cli-backend` and define `backend-native-option` (backend, finished `cl
 | `:powershell` | `app completion powershell \| Out-String \| Invoke-Expression` |
 
 - Options complete in POSIX spelling; every dialect accepts them.
+- bash: `--opt=value` completes as one word too (when `=` is not in `COMP_WORDBREAKS`), and stacked short flags (`-vq`, `-vf VALUE`) are read like separate ones.
 - `--help` is offered everywhere, `--version` where the command has a version.
 - An unknown shell signals `cli-usage-error` with a `use-value` restart.
 - Tests: gold scripts in `tests/completion/`; bash (also macOS `/bin/bash` 3.2), zsh and pwsh run them when installed. `CLI_PROTOCOL_UPDATE_GOLD=1 cl-repo test` rewrites the gold.
