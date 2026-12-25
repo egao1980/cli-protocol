@@ -71,6 +71,16 @@
            #:index-option
            #:option-index
            #:option-kind
-           #:option-repeatable-p))
+           #:option-repeatable-p
+           #:cli-no-backend
+           #:cli-unknown-style
+           #:cli-unknown-style-styles
+           #:cli-no-handler
+           #:cli-no-handler-command
+           #:cli-invalid-choice
+           #:cli-invalid-choice-value
+           #:cli-invalid-choice-choices
+           #:cli-invalid-choice-option
+           #:check-choice))
 
 (in-package #:cli-protocol)

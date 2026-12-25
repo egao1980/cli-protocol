@@ -26,6 +26,24 @@
 (defmethod clingon:make-option ((kind (eql '%env-flag)) &rest rest)
   (apply #'make-instance '%env-flag-option rest))
 
+(defclass %checked-choice ()
+  ((protocol-option :initarg :protocol-option :reader %protocol-option))
+  (:documentation "clingon :choice / :enum option whose argument goes through
+CHECK-CHOICE: an unknown value is a CLI-INVALID-CHOICE with USE-VALUE."))
+
+(defclass %choice-option (%checked-choice clingon:option-choice) ())
+
+(defclass %enum-option (%checked-choice clingon:option-enum) ())
+
+(defmethod clingon:derive-option-value ((option %checked-choice) value &key)
+  (check-choice (%protocol-option option) value))
+
+(defmethod clingon:make-option ((kind (eql '%enum)) &rest rest)
+  (apply #'make-instance '%enum-option rest))
+
+(defmethod clingon:make-option ((kind (eql '%choice)) &rest rest)
+  (apply #'make-instance '%choice-option rest))
+
 (defmethod clingon:initialize-option ((option %env-flag-option) &key)
   (call-next-method)
   (let ((v (option-env-value (clingon:option-env-vars option))))
@@ -37,6 +55,18 @@
                                   choices complete)
   (let* ((k (%option-key name key))
          (long-name (or long (when name (string-downcase (string name)))))
+         (option (make-instance 'cli-option
+                                :name name
+                                :short short
+                                :long long-name
+                                :kind kind
+                                :default default
+                                :required required
+                                :env env
+                                :help (or help "")
+                                :key k
+                                :choices choices
+                                :complete complete))
          (clingon-kind (case kind
                          ((:flag :boolean/true) (if env '%env-flag :flag))
                          (:boolean/false :boolean/false)
@@ -46,36 +76,26 @@
                          (:list :list)
                          (:enum :enum)
                          (:choice :choice)
-                         (otherwise :string)))
-         (native (apply #'clingon:make-option
-                        clingon-kind
-                        :description (option-help-text help required)
-                        :key k
-                        (append
-                         (when short (list :short-name short))
-                         (when long-name (list :long-name long-name))
-                         (when env (list :env-vars (if (listp env) env (list env))))
-                         (when (member clingon-kind '(:choice :enum))
-                           (list :items (%clingon-items clingon-kind choices)))
-                         (when default
-                           ;; clingon keeps booleans as :TRUE / :FALSE until finalize.
-                           (list :initial-value
-                                 (if (member kind '(:flag :boolean :boolean/true :boolean/false))
-                                     :true
-                                     default)))))))
-    (make-instance 'cli-option
-                   :name name
-                   :short short
-                   :long long-name
-                   :kind kind
-                   :default default
-                   :required required
-                   :env env
-                   :help (or help "")
-                   :key k
-                   :choices choices
-                   :complete complete
-                   :backend native)))
+                         (otherwise :string))))
+    (setf (cli-option-backend option)
+          (apply #'clingon:make-option
+                 (case clingon-kind (:choice '%choice) (:enum '%enum) (t clingon-kind))
+                 :description (option-help-text help required)
+                 :key k
+                 (append
+                  (when short (list :short-name short))
+                  (when long-name (list :long-name long-name))
+                  (when env (list :env-vars (if (listp env) env (list env))))
+                  (when (member clingon-kind '(:choice :enum))
+                    (list :items (%clingon-items clingon-kind choices)
+                          :protocol-option option))
+                  (when default
+                    ;; clingon keeps booleans as :TRUE / :FALSE until finalize.
+                    (list :initial-value
+                          (if (member kind '(:flag :boolean :boolean/true :boolean/false))
+                              :true
+                              default))))))
+    option))
 
 (defclass %protocol-command (clingon:command)
   ((builtin :initform nil :accessor %builtin-flags
@@ -195,9 +215,7 @@ to MATCHED), sibling subcommands excluded."
          (error 'cli-version-requested
                 :command-name (clingon:command-full-name cmd)))))
     (unless handler
-      (error 'cli-usage-error
-             :message (format nil "no handler for command ~a"
-                              (clingon:command-name matched))))
+      (error 'cli-no-handler :command (clingon:command-name matched)))
     (let ((opts (%options-plist command matched)))
       (check-required-options (%lineage-options command matched) opts)
       (funcall handler opts (clingon:command-arguments matched)))))

@@ -14,8 +14,7 @@
          '(:posix :powershell :cmd)
          '(:posix :powershell)))
     ((listp styles) styles)
-    (t (error 'cli-usage-error
-              :message (format nil "unknown option styles: ~s" styles)))))
+    (t (error 'cli-unknown-style :styles styles))))
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *option-kinds*

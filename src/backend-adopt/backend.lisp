@@ -33,21 +33,6 @@ OPTIONS already use those long names."
           collect (adopt:make-option key :long long :help help :result-key key
                                          :reduce (constantly t))))
 
-(defun %choice-key (choices)
-  "Adopt :key for :choice / :enum: the value (or the :enum alist value);
-anything else is a CLI-PARSE-ERROR."
-  (lambda (string)
-    (let ((hit (find string choices
-                     :key (lambda (c) (if (consp c) (car c) c))
-                     :test #'string=)))
-      (cond ((null hit)
-             (error 'cli-parse-error
-                    :message (format nil "~s is not one of ~{~a~^, ~}" string
-                                     (mapcar (lambda (c) (if (consp c) (car c) c))
-                                             choices))))
-            ((consp hit) (cdr hit))
-            (t hit)))))
-
 (defvar +unset+ (make-symbol "UNSET")
   "Initial value of an option with :ENV: not given on the command line.")
 
@@ -76,43 +61,43 @@ first set variable of ENV, then DEFAULT."
                                   choices complete)
   (let* ((k (%option-key name key))
          (long-name (or long (when name (string-downcase (string name)))))
+         (option (make-instance 'cli-option
+                                :name name
+                                :short short
+                                :long long-name
+                                :kind kind
+                                :default default
+                                :required required
+                                :env env
+                                :help (or help "")
+                                :key k
+                                :choices choices
+                                :complete complete))
          (takes (option-takes-value-p kind))
          (key-fn (cond ((not takes) #'identity)
                        ((eq kind :integer) #'parse-integer)
                        ((eq kind :boolean) #'%parse-boolean)
                        ((and choices (member kind '(:choice :enum)))
-                        (%choice-key choices))
-                       (t #'identity)))
-         (native
-           (multiple-value-bind (reduce finally)
-               (if env
-                   (%env-wrap (%adopt-reduce kind) env kind key-fn default)
-                   (values (%adopt-reduce kind) #'identity))
-             (apply #'adopt:make-option
-                    k
-                    :help (option-help-text help required)
-                    :result-key k
-                    :reduce reduce
-                    :finally finally
-                    (append
-                     (when short (list :short short))
-                     (when long-name (list :long long-name))
-                     (when takes (list :parameter "VALUE" :key key-fn))
-                     (cond (env (list :initial-value +unset+))
-                           (default (list :initial-value default))))))))
-    (make-instance 'cli-option
-                   :name name
-                   :short short
-                   :long long-name
-                   :kind kind
-                   :default default
-                   :required required
-                   :env env
-                   :help (or help "")
-                   :key k
-                   :choices choices
-                   :complete complete
-                   :backend native)))
+                        (lambda (string) (check-choice option string)))
+                       (t #'identity))))
+    (setf (cli-option-backend option)
+          (multiple-value-bind (reduce finally)
+              (if env
+                  (%env-wrap (%adopt-reduce kind) env kind key-fn default)
+                  (values (%adopt-reduce kind) #'identity))
+            (apply #'adopt:make-option
+                   k
+                   :help (option-help-text help required)
+                   :result-key k
+                   :reduce reduce
+                   :finally finally
+                   (append
+                    (when short (list :short short))
+                    (when long-name (list :long long-name))
+                    (when takes (list :parameter "VALUE" :key key-fn))
+                    (cond (env (list :initial-value +unset+))
+                          (default (list :initial-value default)))))))
+    option))
 
 (defmethod backend-make-command ((backend adopt-backend)
                                  &key name description version options subcommands handler
@@ -164,8 +149,7 @@ first set variable of ENV, then DEFAULT."
                  (or (cli-command-version command) "0.0.0"))
          (error 'cli-version-requested :command-name name))
         ((null handler)
-         (error 'cli-usage-error
-                :message (format nil "no handler for command ~a" name)))
+         (error 'cli-no-handler :command name))
         (t (funcall handler opts free))))))
 
 (defmethod backend-format-usage ((backend adopt-backend) (command cli-command)

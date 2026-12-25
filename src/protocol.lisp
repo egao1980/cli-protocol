@@ -68,6 +68,39 @@ a list of choice strings, or NIL.")
 (defgeneric backend-format-usage (backend command &key stream styles)
   (:documentation "Write help to STREAM."))
 
+(defun %choice-name (choice)
+  (if (consp choice) (car choice) choice))
+
+(defun check-choice (option string)
+  "The value of STRING for OPTION, a :CHOICE or :ENUM CLI-OPTION: the matching
+choice, or its cdr for a (string . value) choice. Not one of the choices:
+signal CLI-INVALID-CHOICE; USE-VALUE returns its value instead. Backends call
+it when they convert the option's argument."
+  (let* ((choices (cli-option-choices option))
+         (hit (find string choices :key #'%choice-name :test #'string=)))
+    (cond ((consp hit) (cdr hit))
+          (hit hit)
+          (t (restart-case
+                 (error 'cli-invalid-choice
+                        :option option
+                        :value string
+                        :choices (mapcar #'%choice-name choices))
+               (use-value (value)
+                 :report "Use another value for the option."
+                 :interactive (lambda () (list (eval (read *query-io*))))
+                 value))))))
+
+(defun %require-backend (backend)
+  "BACKEND, or when it is NIL the backend a USE-VALUE restart supplies for the
+CLI-NO-BACKEND it signals."
+  (or backend
+      (restart-case (error 'cli-no-backend)
+        (use-value (value)
+          :report "Use a CLI backend object."
+          :interactive (lambda () (list (eval (read *query-io*))))
+          (check-type value cli-backend)
+          value))))
+
 (defun %without-backend (keys)
   "KEYS without the :BACKEND entry: the backend GFs take it as an argument,
 not as a keyword (#11)."
@@ -77,17 +110,12 @@ not as a keyword (#11)."
 (defun make-option (&rest keys &key (backend *cli-backend*) (kind :string) &allow-other-keys)
   "Create a CLI-OPTION via BACKEND. KIND is an OPTION-KIND (default :STRING)."
   (check-type kind option-kind)
-  (unless backend
-    (error 'cli-usage-error
-           :message "*cli-backend* unbound — load cli-backend-clingon"))
-  (apply #'backend-make-option backend :kind kind (%without-backend keys)))
+  (apply #'backend-make-option (%require-backend backend) :kind kind
+         (%without-backend keys)))
 
 (defun make-command (&rest keys &key (backend *cli-backend*) &allow-other-keys)
   "Create a CLI-COMMAND via BACKEND."
-  (unless backend
-    (error 'cli-usage-error
-           :message "*cli-backend* unbound — load cli-backend-clingon"))
-  (apply #'backend-make-command backend (%without-backend keys)))
+  (apply #'backend-make-command (%require-backend backend) (%without-backend keys)))
 
 (defmacro with-parse-errors (&body body)
   "Run BODY, a backend's parse step: an ERROR that is not a CLI-ERROR is resignalled
@@ -129,20 +157,15 @@ handler."
 
 (defun parse (command argv &key (styles *cli-option-styles*) (backend *cli-backend*))
   "Normalize then backend-parse → (values options free-args)."
-  (unless backend
-    (error 'cli-usage-error
-           :message "*cli-backend* unbound — load cli-backend-clingon"))
-  (with-parse-errors
-    (backend-parse backend command (%posix-argv command argv styles))))
+  (let ((backend (%require-backend backend)))
+    (with-parse-errors
+      (backend-parse backend command (%posix-argv command argv styles)))))
 
 (defun run (command &key (argv (uiop:command-line-arguments))
                       (styles *cli-option-styles*)
                       (backend *cli-backend*))
   "Normalize + run handler."
-  (unless backend
-    (error 'cli-usage-error
-           :message "*cli-backend* unbound — load cli-backend-clingon"))
-  (backend-run backend command (%posix-argv command argv styles)))
+  (backend-run (%require-backend backend) command (%posix-argv command argv styles)))
 
 (defun main (command &key (argv (uiop:command-line-arguments))
                        (styles *cli-option-styles*)
@@ -154,10 +177,7 @@ handler."
         (uiop:quit 0))
     (cli-exit (e)
       (uiop:quit (cli-exit-code e)))
-    (cli-parse-error (e)
-      (format *error-output* "~&~a~%" e)
-      (uiop:quit 2))
-    (cli-usage-error (e)
+    ((or cli-parse-error cli-usage-error) (e)
       (format *error-output* "~&~a~%" e)
       (uiop:quit 2))
     (error (e)
@@ -167,10 +187,7 @@ handler."
 (defun format-usage (command &key (stream *standard-output*)
                                (styles *cli-option-styles*)
                                (backend *cli-backend*))
-  (unless backend
-    (error 'cli-usage-error
-           :message "*cli-backend* unbound — load cli-backend-clingon"))
-  (backend-format-usage backend command :stream stream :styles styles))
+  (backend-format-usage (%require-backend backend) command :stream stream :styles styles))
 
 (defun get-option (options key &optional default)
   "KEY in OPTIONS, the plist PARSE returns; DEFAULT when absent."
