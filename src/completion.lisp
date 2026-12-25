@@ -16,6 +16,16 @@ program name the script registers (default: the root command name)."))
          :message (format nil "no completion writer for shell ~s (known: ~{~(~a~)~^, ~})"
                           shell (completion-shells))))
 
+(defgeneric write-dynamic-completion (shell command stream &key prog-name)
+  (:documentation "Write the SHELL completion script for COMMAND that calls the
+program back at TAB time. Internal: EMIT-COMPLETION :DYNAMIC T calls it."))
+
+(defmethod write-dynamic-completion (shell command stream &key prog-name)
+  (declare (ignore command stream prog-name))
+  (error 'cli-usage-error
+         :message (format nil "no dynamic completion writer for shell ~s (known: ~{~(~a~)~^, ~})"
+                          shell (completion-shells))))
+
 (defun completion-shells ()
   "Shells with a WRITE-COMPLETION method, as keywords."
   '(:bash :zsh :fish :powershell))
@@ -26,15 +36,20 @@ program name the script registers (default: the root command name)."))
       ((:pwsh :ps :ps1) :powershell)
       (otherwise k))))
 
-(defun emit-completion (command shell &key (stream nil) prog-name)
+(defun emit-completion (command shell &key (stream nil) prog-name dynamic)
   "Completion script for SHELL (:bash :zsh :fish :powershell, or a string
 designator) covering COMMAND's subcommands, options, choices and file
 arguments. STREAM NIL → return a string; T → *STANDARD-OUTPUT*.
+DYNAMIC true: a script that calls the program back at TAB time
+(_<PROG>_COMPLETE=<shell>, COMP_WORDS, COMP_CWORD; see RUN) instead of
+carrying the command tree.
 An unknown SHELL signals CLI-USAGE-ERROR with a USE-VALUE restart."
   (let ((shell (%shell-keyword shell)))
     (flet ((emit (out)
              (restart-case
-                 (write-completion shell command out :prog-name prog-name)
+                 (if dynamic
+                     (write-dynamic-completion shell command out :prog-name prog-name)
+                     (write-completion shell command out :prog-name prog-name))
                (use-value (other)
                  :report "Use another shell."
                  :interactive (lambda ()
@@ -42,7 +57,8 @@ An unknown SHELL signals CLI-USAGE-ERROR with a USE-VALUE restart."
                                 (list (read-line *query-io*)))
                  (return-from emit-completion
                    (emit-completion command other :stream stream
-                                                  :prog-name prog-name))))))
+                                                  :prog-name prog-name
+                                                  :dynamic dynamic))))))
       (cond ((null stream) (with-output-to-string (out) (emit out)))
             ((eq stream t) (emit *standard-output*) nil)
             (t (emit stream) nil)))))

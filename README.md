@@ -70,6 +70,26 @@ Subclass `cli-backend` and define `backend-native-option` (backend, finished `cl
 - Tests: gold scripts in `tests/completion/`; bash (also macOS `/bin/bash` 3.2), zsh and pwsh run them when installed. `CLI_PROTOCOL_UPDATE_GOLD=1 cl-repo test` rewrites the gold.
 
 Differences from Click 8.5 (`tests/completion/click_reference.py`, same tree, 23 cases):
-- Click's scripts call the program back at TAB time; these are static.
+- Click's scripts call the program back at TAB time; these are static (see Dynamic completion below for call-back scripts).
 - Options already given are not offered again (`:list` / `:counter` are), as in Click: bash and PowerShell scripts; zsh's `_arguments` does it itself; fish still offers them.
 - bash: 23 of 23 agree. pwsh: 19 of 23 — PowerShell falls back to path completion when a native completer returns nothing.
+
+## Dynamic completion
+
+Values computed at TAB time, as Click's `shell_complete`.
+
+```lisp
+(stack-cli:make-option :name "branch" :long "branch"
+                       :complete (lambda (incomplete) (list "main" '("dev" . "work branch"))))
+(stack-cli:make-command :name "app" :arguments (lambda (incomplete) ...) ...)
+(stack-cli:complete-words *app* '("app" "--branch" "ma"))  ; → ((:plain "main" nil))
+(stack-cli:emit-completion *app* :bash :dynamic t)        ; script calls the program back
+```
+
+- `complete-words (command words)`: WORDS as Click's COMP_WORDS (program name first, the word being completed last, `""` after a space). Items `(kind value help)`: kind `:plain`, `:file` or `:dir` (`:file` / `:dir` come as one `("" nil)` item: the shell lists paths).
+- Same answers as Click 8.5 on the 23 cases, including options already given not offered again (except `:list` / `:counter`).
+- Callbacks: option `:complete` and command `:arguments` take a function designator (one argument, the incomplete word) returning strings or `(value . help)` conses. Values are kept when they start with the incomplete word, in the callback's order.
+- A callback error signals `cli-completion-error` (a `cli-error`, reader `cli-completion-error-cause`) with a `continue` restart that drops that source.
+- `run` (so `main`) checks `_<PROG>_COMPLETE` first (command name upcased, `-` → `_`). Set to a shell name: it reads `COMP_WORDS` (the line, split as POSIX words by `process-protocol:parse-command-line`) and `COMP_CWORD` (index of the word being completed), writes `KIND<TAB>VALUE<TAB>HELP` lines, and signals `cli-completion-requested` (a `cli-exit`, code 0) without calling the handler. A failing callback is dropped there.
+- `emit-completion ... :dynamic t`: bash, zsh, fish and PowerShell scripts that call the program back. The tree is not in the script. Default NIL keeps the static scripts.
+- Not yet: words before the cursor are read in POSIX spelling only (no `-Count` / `/Count`), short clusters (`-vc`) are not split, callbacks get no parsed-so-far context.

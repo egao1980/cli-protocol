@@ -81,6 +81,10 @@
            #:cli-invalid-choice-value
            #:cli-invalid-choice-choices
            #:cli-invalid-choice-option
-           #:check-choice))
+           #:check-choice
+           #:complete-words
+           #:cli-completion-requested
+           #:cli-completion-error
+           #:cli-completion-error-cause))
 
 (in-package #:cli-protocol)

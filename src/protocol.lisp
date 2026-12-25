@@ -19,7 +19,10 @@
    (choices :initarg :choices :initform nil :reader cli-option-choices
             :documentation "Allowed values: strings, or (string . value) conses.")
    (complete :initarg :complete :initform nil :reader cli-option-complete
-             :documentation "Value completion hint: :FILE, :DIRECTORY or NIL.")
+             :documentation "Value completion: :FILE, :DIRECTORY, a list of choice
+strings, a function designator called at TAB time with the incomplete word
+(returns strings or (value . help) conses), or NIL. Static scripts complete
+only :FILE / :DIRECTORY.")
    (backend :initarg :backend :initform nil :accessor cli-option-backend))
   (:documentation "Protocol-level option metadata (+ backend payload)."))
 
@@ -31,8 +34,9 @@
    (subcommands :initarg :subcommands :initform nil :reader cli-command-subcommands)
    (handler :initarg :handler :initform nil :reader cli-command-handler)
    (arguments :initarg :arguments :initform nil :reader cli-command-arguments
-              :documentation "Free-argument completion hint: :FILE, :DIRECTORY,
-a list of choice strings, or NIL.")
+              :documentation "Free-argument completion: :FILE, :DIRECTORY, a list of
+choice strings, a function designator called at TAB time with the incomplete
+word (returns strings or (value . help) conses), or NIL.")
    (backend :initarg :backend :initform nil :accessor cli-command-backend))
   (:documentation "Protocol-level command tree node."))
 
@@ -188,7 +192,13 @@ handler."
 (defun run (command &key (argv (uiop:command-line-arguments))
                       (styles *cli-option-styles*)
                       (backend *cli-backend*))
-  "Normalize + run handler."
+  "Normalize + run handler.
+Shell callback first: when the environment variable _<PROG>_COMPLETE (PROG =
+the command name upcased, - → _) is set and not empty, write the completion
+items for COMP_WORDS / COMP_CWORD (see COMPLETE-WORDS), one
+KIND<TAB>VALUE<TAB>HELP line each, to *STANDARD-OUTPUT* and signal
+CLI-COMPLETION-REQUESTED (a CLI-EXIT, code 0) without calling the handler."
+  (%answer-completion-request command)
   (backend-run (%require-backend backend) command (%posix-argv command argv styles)))
 
 (defun main (command &key (argv (uiop:command-line-arguments))

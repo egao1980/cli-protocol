@@ -1,9 +1,9 @@
 (defsystem "cli-protocol"
-  :version "0.5.1"
+  :version "0.6.0"
   :description "CLOS CLI parse/run protocol for cl-stack (POSIX ∪ PowerShell ∪ CMD argv)"
   :author "Nikolai Matiushev"
   :license "MIT"
-  :depends-on ("uiop")
+  :depends-on ("uiop" "process-protocol")
   :properties (:cl-repo (:ci (:with ("cli-backend-clingon" "cli-backend-adopt"))))
   :serial t
   :pathname "src"
@@ -11,7 +11,8 @@
                (:file "conditions")
                (:file "normalize")
                (:file "protocol")
-               (:file "completion"))
+               (:file "completion")
+               (:file "dynamic-completion"))
   :in-order-to ((test-op (test-op "cli-protocol/tests"))))
 
 (defsystem "cli-protocol/tests"
@@ -23,7 +24,8 @@
                (:file "clingon-test")
                (:file "adopt-test")
                (:file "backend-contract-test")
-               (:file "completion-test"))
+               (:file "completion-test")
+               (:file "dynamic-completion-test"))
   :perform (test-op (o c)
              (unless (symbol-call :rove :run c)
                (error "tests failed for ~A" (component-name c)))))
