@@ -29,17 +29,20 @@
 
 (defun %call-completion-callback (fn incomplete)
   "Items of the callback FN for INCOMPLETE. An error in FN (or in its result)
-is signalled as CLI-COMPLETION-ERROR with a CONTINUE restart that returns NIL."
-  (restart-case
-      (handler-bind ((error (lambda (e)
-                              (unless (typep e 'cli-completion-error)
-                                (error 'cli-completion-error
-                                       :message (format nil "completion callback failed: ~a" e)
-                                       :cause e)))))
-        (mapcar #'%callback-item (funcall fn incomplete)))
-    (continue ()
-      :report "Drop this completion source."
-      nil)))
+is signalled as CLI-COMPLETION-ERROR with a CONTINUE restart that returns NIL.
+The restart is set up around that signal, so it comes before any CONTINUE the
+callback's own error offers (SBCL's OPEN: \"Retry opening\")."
+  (block call
+    (handler-bind ((error (lambda (e)
+                            (unless (typep e 'cli-completion-error)
+                              (restart-case
+                                  (error 'cli-completion-error
+                                         :message (format nil "completion callback failed: ~a" e)
+                                         :cause e)
+                                (continue ()
+                                  :report "Drop this completion source."
+                                  (return-from call nil)))))))
+      (mapcar #'%callback-item (funcall fn incomplete)))))
 
 (defun %source-items (source incomplete)
   "Items of SOURCE (NIL, :FILE, :DIRECTORY, a choice list or a function
