@@ -1,5 +1,5 @@
 (defsystem "cli-protocol"
-  :version "0.6.0"
+  :version "0.6.1"
   :description "CLOS CLI parse/run protocol for cl-stack (POSIX ∪ PowerShell ∪ CMD argv)"
   :author "Nikolai Matiushev"
   :license "MIT"
@@ -25,7 +25,8 @@
                (:file "adopt-test")
                (:file "backend-contract-test")
                (:file "completion-test")
-               (:file "dynamic-completion-test"))
+               (:file "dynamic-completion-test")
+               (:file "completion-restart-test"))
   :perform (test-op (o c)
              (unless (symbol-call :rove :run c)
                (error "tests failed for ~A" (component-name c)))))
