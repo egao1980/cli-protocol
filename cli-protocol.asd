@@ -1,5 +1,5 @@
 (defsystem "cli-protocol"
-  :version "0.4.1"
+  :version "0.5.0"
   :description "CLOS CLI parse/run protocol for cl-stack (POSIX ∪ PowerShell ∪ CMD argv)"
   :author "Nikolai Matiushev"
   :license "MIT"
