@@ -82,6 +82,21 @@
            #:cli-invalid-choice-choices
            #:cli-invalid-choice-option
            #:check-choice
+           #:completion-nodes
+           #:completion-node
+           #:completion-node-path
+           #:completion-node-command
+           #:completion-node-entries
+           #:completion-node-argument-kind
+           #:completion-node-argument-choices
+           #:completion-entry
+           #:completion-entry-names
+           #:completion-entry-label
+           #:completion-entry-help
+           #:completion-entry-value
+           #:completion-entry-choices
+           #:completion-entry-repeat-p
+           #:register-completion-shell
            #:complete-words
            #:cli-completion-requested
            #:cli-completion-error

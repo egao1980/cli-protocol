@@ -66,13 +66,35 @@ Subclass `cli-backend` and define `backend-native-option` (backend, finished `cl
 - Options complete in POSIX spelling; every dialect accepts them.
 - bash: `--opt=value` completes as one word too (when `=` is not in `COMP_WORDBREAKS`), and stacked short flags (`-vq`, `-vf VALUE`) are read like separate ones.
 - `--help` is offered everywhere, `--version` where the command has a version.
-- An unknown shell signals `cli-usage-error` with a `use-value` restart.
+- An unknown shell signals `cli-usage-error` with a `use-value` restart. The message lists `(completion-shells)`.
+- Shell names and aliases are keywords or strings, any case: `:pwsh`, `"ps"`, `"PS1"` all mean `:powershell`.
 - Tests: gold scripts in `tests/completion/`; bash (also macOS `/bin/bash` 3.2), zsh and pwsh run them when installed. `CLI_PROTOCOL_UPDATE_GOLD=1 cl-repo test` rewrites the gold.
 
 Differences from Click 8.5 (`tests/completion/click_reference.py`, same tree, 23 cases):
 - Click's scripts call the program back at TAB time; these are static (see Dynamic completion below for call-back scripts).
 - Options already given are not offered again (`:list` / `:counter` are), as in Click: bash and PowerShell scripts; zsh's `_arguments` does it itself; fish still offers them.
 - bash: 23 of 23 agree. pwsh: 19 of 23 — PowerShell falls back to path completion when a native completer returns nothing.
+
+### Another shell (0.7.0)
+
+The model the built-in writers read is exported. A new shell is a `write-completion` method plus one registration:
+
+```lisp
+(defmethod stack-cli:write-completion ((shell (eql :lines)) command stream &key prog-name)
+  (dolist (node (stack-cli:completion-nodes command prog-name)) ; depth first
+    (format stream "~a [~(~a~)]~{ ~a~}~%"
+            (stack-cli:completion-node-path node)          ; "prog sub"
+            (stack-cli:completion-node-argument-kind node) ; :command :file :directory :choice :none
+            (loop for e in (stack-cli:completion-node-entries node)
+                  append (stack-cli:completion-entry-names e)))))
+
+(stack-cli:register-completion-shell :lines :aliases '(:ln)) ; → :LINES
+(stack-cli:emit-completion *app* "ln")
+```
+
+- Node readers: `completion-node-path`, `-command`, `-entries`, `-argument-kind`, `-argument-choices`.
+- Entry readers: `completion-entry-names`, `-label`, `-help` (first line), `-value` (`:flag :any :choice :file :directory`), `-choices`, `-repeat-p`.
+- `completion-shells` lists names in registration order, built-ins first. Registering a name again replaces its aliases and keeps its place. A name wins over an alias.
 
 ## Dynamic completion
 

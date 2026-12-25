@@ -64,28 +64,29 @@ designator) for INCOMPLETE: values that start with INCOMPLETE, source order."
 ;;; Word walk
 
 (defun %option-names (opt)
-  (getf (%option-entry opt) :names))
+  (let ((e (%option-entry opt)))
+    (and e (completion-entry-names e))))
 
 (defun %find-option (command name)
   (find-if (lambda (o) (member name (%option-names o) :test #'string=))
            (cli-command-options command)))
 
 (defun %option-name-pairs (command)
-  "→ list of (ENTRY . OPTION) in %OPTION-ENTRIES order; OPTION is NIL for
+  "→ list of (ENTRY . OPTION) in %COMMAND-ENTRIES order; OPTION is NIL for
 the built-in --help / --version."
   (let ((declared (remove nil (cli-command-options command) :key #'%option-names)))
-    (loop for e in (%option-entries command)
+    (loop for e in (%command-entries command)
           collect (cons e (pop declared)))))
 
 (defun %option-name-items (command given incomplete)
   (loop for (e . opt) in (%option-name-pairs command)
-        unless (and (not (getf e :repeat))
+        unless (and (not (completion-entry-repeat-p e))
                     (if opt
                         (member opt given)
-                        (member (first (getf e :names)) given :test #'equal)))
-          append (loop for n in (getf e :names)
+                        (member (first (completion-entry-names e)) given :test #'equal)))
+          append (loop for n in (completion-entry-names e)
                        when (%prefixp incomplete n)
-                         collect (list :plain n (%nonempty (getf e :help))))))
+                         collect (list :plain n (%nonempty (completion-entry-help e))))))
 
 (defun %subcommand-items (command incomplete)
   (loop for sub in (cli-command-subcommands command)
