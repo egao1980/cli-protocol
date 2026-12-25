@@ -9,9 +9,6 @@
   "Bind *CLI-BACKEND* to clingon. Returns the backend."
   (setf *cli-backend* (make-clingon-backend)))
 
-(defun %option-key (name key)
-  (or key (intern (string-upcase (string name)) :keyword)))
-
 (defun %clingon-items (kind choices)
   "CHOICES → clingon :items: strings for :choice, an alist for :enum."
   (ecase kind
@@ -26,56 +23,57 @@
 (defmethod clingon:make-option ((kind (eql '%env-flag)) &rest rest)
   (apply #'make-instance '%env-flag-option rest))
 
+(defclass %checked-choice ()
+  ((protocol-option :initarg :protocol-option :reader %protocol-option))
+  (:documentation "clingon :choice / :enum option whose argument goes through
+CHECK-CHOICE: an unknown value is a CLI-INVALID-CHOICE with USE-VALUE."))
+
+(defclass %choice-option (%checked-choice clingon:option-choice) ())
+
+(defclass %enum-option (%checked-choice clingon:option-enum) ())
+
+(defmethod clingon:derive-option-value ((option %checked-choice) value &key)
+  (check-choice (%protocol-option option) value))
+
+(defmethod clingon:make-option ((kind (eql '%enum)) &rest rest)
+  (apply #'make-instance '%enum-option rest))
+
+(defmethod clingon:make-option ((kind (eql '%choice)) &rest rest)
+  (apply #'make-instance '%choice-option rest))
+
 (defmethod clingon:initialize-option ((option %env-flag-option) &key)
   (call-next-method)
   (let ((v (option-env-value (clingon:option-env-vars option))))
     (when v
       (setf (clingon:option-value option) (if (env-boolean v) :true :false)))))
 
-(defmethod backend-make-option ((backend clingon-backend)
-                                &key name short long kind default required env help key
-                                  choices complete)
-  (let* ((k (%option-key name key))
-         (long-name (or long (when name (string-downcase (string name)))))
+(defmethod backend-native-option ((backend clingon-backend) (option cli-option))
+  (let* ((kind (cli-option-kind option))
+         (env (cli-option-env option))
+         (default (cli-option-default option))
          (clingon-kind (case kind
                          ((:flag :boolean/true) (if env '%env-flag :flag))
-                         (:boolean/false :boolean/false)
-                         (:boolean :boolean)
-                         (:counter :counter)
-                         (:integer :integer)
-                         (:list :list)
-                         (:enum :enum)
-                         (:choice :choice)
-                         (otherwise :string)))
-         (native (apply #'clingon:make-option
-                        clingon-kind
-                        :description (option-help-text help required)
-                        :key k
-                        (append
-                         (when short (list :short-name short))
-                         (when long-name (list :long-name long-name))
-                         (when env (list :env-vars (if (listp env) env (list env))))
-                         (when (member clingon-kind '(:choice :enum))
-                           (list :items (%clingon-items clingon-kind choices)))
-                         (when default
-                           ;; clingon keeps booleans as :TRUE / :FALSE until finalize.
-                           (list :initial-value
-                                 (if (member kind '(:flag :boolean :boolean/true :boolean/false))
-                                     :true
-                                     default)))))))
-    (make-instance 'cli-option
-                   :name name
-                   :short short
-                   :long long-name
-                   :kind kind
-                   :default default
-                   :required required
-                   :env env
-                   :help (or help "")
-                   :key k
-                   :choices choices
-                   :complete complete
-                   :backend native)))
+                         (:choice '%choice)
+                         (:enum '%enum)
+                         (t kind))))
+    (apply #'clingon:make-option
+           clingon-kind
+           :description (option-help-text (cli-option-help option)
+                                          (cli-option-required option))
+           :key (cli-option-key option)
+           (append
+            (when (cli-option-short option) (list :short-name (cli-option-short option)))
+            (when (cli-option-long option) (list :long-name (cli-option-long option)))
+            (when env (list :env-vars (if (listp env) env (list env))))
+            (when (member kind '(:choice :enum))
+              (list :items (%clingon-items kind (cli-option-choices option))
+                    :protocol-option option))
+            (when default
+              ;; clingon keeps booleans as :TRUE / :FALSE until finalize.
+              (list :initial-value
+                    (if (member kind '(:flag :boolean :boolean/true :boolean/false))
+                        :true
+                        default)))))))
 
 (defclass %protocol-command (clingon:command)
   ((builtin :initform nil :accessor %builtin-flags
@@ -149,27 +147,14 @@ to MATCHED), sibling subcommands excluded."
 (defun %native-subcommands (subcommands)
   (mapcar #'cli-command-backend subcommands))
 
-(defmethod backend-make-command ((backend clingon-backend)
-                                 &key name description version options subcommands handler
-                                   arguments)
-  (let* ((cmd (make-instance 'cli-command
-                             :name name
-                             :description (or description "")
-                             :version version
-                             :options options
-                             :subcommands subcommands
-                             :handler handler
-                             :arguments arguments))
-         (native
-           (make-instance '%protocol-command
-                          ;; No native handler: BACKEND-RUN calls the protocol command's handler.
-                          :name (string name)
-                          :description (or description "")
-                          :version (or version "0.0.0")
-                          :options (%native-options options)
-                          :sub-commands (%native-subcommands subcommands))))
-    (setf (cli-command-backend cmd) native)
-    cmd))
+(defmethod backend-native-command ((backend clingon-backend) (command cli-command))
+  (make-instance '%protocol-command
+                 ;; No native handler: BACKEND-RUN calls the protocol command's handler.
+                 :name (string (cli-command-name command))
+                 :description (cli-command-description command)
+                 :version (or (cli-command-version command) "0.0.0")
+                 :options (%native-options (cli-command-options command))
+                 :sub-commands (%native-subcommands (cli-command-subcommands command))))
 
 (defmethod backend-parse ((backend clingon-backend) (command cli-command) argv)
   (let* ((native (cli-command-backend command))
@@ -195,23 +180,14 @@ to MATCHED), sibling subcommands excluded."
          (error 'cli-version-requested
                 :command-name (clingon:command-full-name cmd)))))
     (unless handler
-      (error 'cli-usage-error
-             :message (format nil "no handler for command ~a"
-                              (clingon:command-name matched))))
+      (error 'cli-no-handler :command (clingon:command-name matched)))
     (let ((opts (%options-plist command matched)))
       (check-required-options (%lineage-options command matched) opts)
       (funcall handler opts (clingon:command-arguments matched)))))
 
 (defmethod backend-format-usage ((backend clingon-backend) (command cli-command)
                                  &key (stream *standard-output*) styles)
-  (clingon:print-usage (cli-command-backend command) stream)
-  (terpri stream)
-  ;; Platform-relevant spellings hint
-  (format stream "~&Option dialects: --long / -s")
-  (when (member :powershell (resolve-option-styles styles))
-    (format stream "; -Long (PowerShell)"))
-  (when (member :cmd (resolve-option-styles styles))
-    (format stream "; /Long (CMD)"))
-  (terpri stream))
+  (declare (ignore styles))
+  (clingon:print-usage (cli-command-backend command) stream))
 
 (use-clingon-backend)

@@ -60,7 +60,7 @@ An unknown SHELL signals CLI-USAGE-ERROR with a USE-VALUE restart."
 
 (defun %value-kind (opt)
   "→ :flag :any :choice :file :directory."
-  (cond ((not (option-takes-value-p (cli-option-kind opt))) :flag)
+  (cond ((not (option-takes-value-p opt)) :flag)
         ((cli-option-choices opt) :choice)
         ((member (cli-option-complete opt) '(:file :directory))
          (cli-option-complete opt))
@@ -76,7 +76,7 @@ An unknown SHELL signals CLI-USAGE-ERROR with a USE-VALUE restart."
           :help (%one-line (cli-option-help opt))
           :value (%value-kind opt)
           :choices (%choice-strings (cli-option-choices opt))
-          :repeat (and (member (cli-option-kind opt) '(:list :counter)) t))))
+          :repeat (option-repeatable-p opt))))
 
 (defun %option-entries (command)
   "Declared options of COMMAND, then the built-in --help / --version."

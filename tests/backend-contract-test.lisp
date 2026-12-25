@@ -147,7 +147,7 @@
   (let* ((out (make-string-output-stream))
          (r (handler-case (let ((*standard-output* out))
                             (run cmd :argv argv :backend backend :styles '(:posix)))
-              (stack-cli:cli-error (e) e))))
+              ((or stack-cli:cli-error stack-cli:cli-exit) (e) e))))
     (values r (get-output-stream-string out))))
 
 (deftest-parametrize backend-contract
@@ -216,3 +216,155 @@
       (ok (equal "1" (getf seen :x)))
       (ok (equal seen parsed) "run and parse give the same plist")
       (ok (eq :absent (getf parsed :y :absent)) "sibling options are absent"))))
+
+;;; Option kinds: one table in the protocol (#24).
+
+(defparameter *all-kinds*
+  '(:string :integer :boolean :choice :enum :list
+    :flag :boolean/true :boolean/false :counter))
+
+(deftest option-kind-table
+  (ok (every (lambda (k) (typep k 'cli-protocol:option-kind)) *all-kinds*))
+  (ng (typep :integr 'cli-protocol:option-kind))
+  (ng (typep nil 'cli-protocol:option-kind))
+  (ok (equal '(:list :counter)
+             (remove-if-not #'cli-protocol:option-repeatable-p *all-kinds*)))
+  (ok (equal '(:string :integer :boolean :choice :enum :list)
+             (remove-if-not #'cli-protocol:option-takes-value-p *all-kinds*)))
+  (let ((opt (make-option :name "n" :kind :list :backend (%backend :adopt))))
+    (ok (cli-protocol:option-takes-value-p opt))
+    (ok (cli-protocol:option-repeatable-p opt)))
+  (ok (eq :string (cli-protocol:cli-option-kind
+                   (make-option :name "n" :backend (%backend :clingon))))))
+
+(deftest-parametrize unknown-kind-signals-per-backend
+    ((name) :ids ("clingon" "adopt")
+     (:clingon)
+     (:adopt))
+  (ok (signals (make-option :name "n" :kind :integr :backend (%backend name))
+               'type-error)))
+
+(deftest-parametrize kind-takes-value-per-backend
+    ((name) :ids ("clingon" "adopt")
+     (:clingon)
+     (:adopt))
+  (let ((backend (%backend name)))
+    (dolist (kind *all-kinds*)
+      (testing (string kind)
+        (let* ((opt (make-option :backend backend :name "o" :long "o" :kind kind
+                                 :choices (case kind
+                                            (:choice '("1" "2"))
+                                            (:enum '(("1" . :one))))))
+               (cmd (make-command :name "x" :backend backend :options (list opt)))
+               (free (nth-value 1 (parse cmd '("--o" "1") :backend backend))))
+          (ok (eq (null free) (cli-protocol:option-takes-value-p kind))))))))
+
+(deftest-parametrize print-object-shows-name
+    ((name) :ids ("clingon" "adopt")
+     (:clingon)
+     (:adopt))
+  (let* ((backend (%backend name))
+         (opt (make-option :backend backend :name "out" :kind :integer))
+         (cmd (make-command :backend backend :name "tool" :options (list opt))))
+    (ok (search "out" (princ-to-string opt)))
+    (ok (search "INTEGER" (princ-to-string opt)))
+    (ok (search "tool" (princ-to-string cmd)))
+    (ok (eql 7 (get-option (parse cmd '("--out" "7") :backend backend) :out)))
+    (ok (eq :d (get-option '() :out :d)))))
+
+;;; Conditions (#25).
+
+(deftest cli-exit-is-not-an-error
+  (ok (not (subtypep 'cli-exit 'error)))
+  (ok (subtypep 'cli-exit 'serious-condition))
+  (let ((app (%contract-app (%backend :clingon))))
+    (ok (typep (handler-case
+                   (handler-case (let ((*standard-output* (make-broadcast-stream)))
+                                   (run app :argv '("--help") :backend (%backend :clingon)))
+                     (error () :caught-as-error))
+                 (cli-exit (e) e))
+               'cli-help-requested))))
+
+(deftest no-backend-use-value
+  (let ((cli-protocol:*cli-backend* nil))
+    (let ((c (handler-case (make-option :name "n") (error (e) e))))
+      (ok (typep c 'cli-protocol:cli-no-backend))
+      (ok (typep c 'cli-protocol:cli-usage-error))
+      (ok (search "backend" (princ-to-string c))))
+    (let ((opt (handler-bind ((cli-protocol:cli-no-backend
+                                (lambda (c) (declare (ignore c))
+                                  (use-value (%backend :adopt)))))
+                 (make-option :name "n" :kind :integer))))
+      (ok (typep opt 'cli-option))
+      (ok (eq :integer (cli-protocol:cli-option-kind opt))))))
+
+(deftest unknown-style-slots
+  (let ((c (handler-case (normalize-argv '("-x") :styles :dos)
+             (error (e) e))))
+    (ok (typep c 'cli-protocol:cli-unknown-style))
+    (ok (typep c 'cli-protocol:cli-usage-error))
+    (ok (eq :dos (cli-protocol:cli-unknown-style-styles c)))))
+
+(deftest-parametrize typed-conditions-per-backend
+    ((name) :ids ("clingon" "adopt")
+     (:clingon)
+     (:adopt))
+  (let* ((backend (%backend name))
+         (app (%contract-app backend)))
+    (testing "no handler carries the command"
+      (let ((c (%run-quiet (%contract-app backend :handler nil) '() backend)))
+        (ok (typep c 'cli-protocol:cli-no-handler))
+        (ok (typep c 'cli-protocol:cli-usage-error))
+        (ok (equal "app" (cli-protocol:cli-no-handler-command c)))))
+    (testing "invalid choice carries value, choices and option"
+      (let ((c (%run-quiet app '("--color" "green") backend)))
+        (ok (typep c 'cli-protocol:cli-invalid-choice))
+        (ok (typep c 'stack-cli:cli-parse-error))
+        (ok (equal "green" (cli-protocol:cli-invalid-choice-value c)))
+        (ok (equal '("red" "blue") (cli-protocol:cli-invalid-choice-choices c)))
+        (ok (equal "color" (cli-protocol:cli-option-long
+                            (cli-protocol:cli-invalid-choice-option c))))))
+    (testing "use-value replaces an invalid choice"
+      (let ((o (handler-bind ((cli-protocol:cli-invalid-choice
+                                (lambda (c) (declare (ignore c)) (use-value "red"))))
+                 (parse app '("--color" "green") :backend backend))))
+        (ok (equal "red" (getf o :color)))))
+    (testing "an unknown option keeps the backend condition as cause"
+      (let ((c (%run-quiet app '("--nope") backend)))
+        (ok (typep c 'stack-cli:cli-parse-error))
+        (ok (typep (cli-protocol:cli-parse-error-cause c) 'condition))
+        (ok (not (typep (cli-protocol:cli-parse-error-cause c) 'cli-protocol:cli-error)))))))
+
+;;; A backend defines only the native payloads (#23).
+
+(defclass toy-backend (cli-protocol:cli-backend) ())
+
+(defmethod cli-protocol:backend-native-option ((b toy-backend) option)
+  (list :toy-option (cli-protocol:cli-option-key option)))
+
+(defmethod cli-protocol:backend-native-command ((b toy-backend) command)
+  (list :toy-command (cli-protocol:cli-command-name command)
+        (mapcar #'cli-protocol:cli-option-backend
+                (cli-protocol:cli-command-options command))))
+
+(defmethod cli-protocol:backend-format-usage ((b toy-backend) command &key stream styles)
+  (declare (ignore styles))
+  (format stream "toy usage for ~a~%" (cli-protocol:cli-command-name command)))
+
+(deftest toy-backend-gets-full-objects
+  (let* ((b (make-instance 'toy-backend))
+         (opt (make-option :backend b :name "Out-Dir" :short #\o :kind :string))
+         (cmd (make-command :backend b :name "tool" :options (list opt))))
+    (ok (eq :out-dir (cli-protocol:cli-option-key opt)))
+    (ok (equal "out-dir" (cli-protocol:cli-option-long opt)))
+    (ok (equal "" (cli-protocol:cli-option-help opt)))
+    (ok (eq :string (cli-protocol:cli-option-kind opt)))
+    (ok (equal '(:toy-option :out-dir) (cli-protocol:cli-option-backend opt)))
+    (ok (equal "" (cli-protocol:cli-command-description cmd)))
+    (ok (equal '(:toy-command "tool" ((:toy-option :out-dir)))
+               (cli-protocol:cli-command-backend cmd)))
+    (let ((text (with-output-to-string (s)
+                  (cli-protocol:format-usage cmd :stream s :backend b
+                                                 :styles '(:posix :cmd)))))
+      (ok (search "toy usage for tool" text))
+      (ok (search "Option dialects: --long / -s; /Long (CMD)" text)))))

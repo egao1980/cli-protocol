@@ -14,13 +14,36 @@
          '(:posix :powershell :cmd)
          '(:posix :powershell)))
     ((listp styles) styles)
-    (t (error 'cli-usage-error
-              :message (format nil "unknown option styles: ~s" styles)))))
+    (t (error 'cli-unknown-style :styles styles))))
 
-(defun option-takes-value-p (kind)
-  "T when an option of KIND reads a value (--opt VALUE); NIL for :flag, :counter,
-:boolean/true and :boolean/false."
-  (not (member kind '(:flag :counter :boolean/true :boolean/false) :test #'eq)))
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (defparameter *option-kinds*
+    '((:string :value t) (:integer :value t) (:boolean :value t)
+      (:choice :value t) (:enum :value t) (:list :value t :repeat t)
+      (:flag) (:boolean/true) (:boolean/false) (:counter :repeat t))
+    "Option kinds → properties: :VALUE T when it reads a value (--opt VALUE),
+:REPEAT T when it may be given more than once."))
+
+(deftype option-kind ()
+  "The :KIND of a CLI-OPTION."
+  `(member ,@(mapcar #'first *option-kinds*)))
+
+(defun %kind-property (option-or-kind property)
+  (let ((kind (if (symbolp option-or-kind)
+                  option-or-kind
+                  (cli-option-kind option-or-kind))))
+    (check-type kind option-kind)
+    (getf (rest (assoc kind *option-kinds*)) property)))
+
+(defun option-takes-value-p (option-or-kind)
+  "T when an option (a CLI-OPTION or its kind) reads a value (--opt VALUE);
+NIL for :flag, :counter, :boolean/true and :boolean/false."
+  (%kind-property option-or-kind :value))
+
+(defun option-repeatable-p (option-or-kind)
+  "T when an option (a CLI-OPTION or its kind) may be given more than once:
+:list and :counter."
+  (%kind-property option-or-kind :repeat))
 
 (defun env-boolean (string)
   "Truth of an environment value for a flag: NIL for NIL, empty, 0, false, no and
@@ -79,7 +102,7 @@ option character. NIL when unknown."
 
 (defun %takes-value-p (option)
   "Unknown options are taken to read a value."
-  (if option (option-takes-value-p (cli-option-kind option)) t))
+  (if option (option-takes-value-p option) t))
 
 (defun %option-like-p (token prefixes)
   (and (plusp (length token)) (member (char token 0) prefixes)))

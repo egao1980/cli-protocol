@@ -36,8 +36,8 @@
            #:cli-command-handler
            #:cli-command-backend
 
-           #:backend-make-command
-           #:backend-make-option
+           #:backend-native-command
+           #:backend-native-option
            #:backend-parse
            #:backend-run
            #:backend-format-usage
@@ -51,8 +51,6 @@
            #:main
            #:format-usage
            #:get-option
-           #:free-args
-
            #:cli-option-choices
            #:cli-option-complete
            #:cli-command-arguments
@@ -71,6 +69,18 @@
            #:normalize-token
            #:make-option-index
            #:index-option
-           #:option-index))
+           #:option-index
+           #:option-kind
+           #:option-repeatable-p
+           #:cli-no-backend
+           #:cli-unknown-style
+           #:cli-unknown-style-styles
+           #:cli-no-handler
+           #:cli-no-handler-command
+           #:cli-invalid-choice
+           #:cli-invalid-choice-value
+           #:cli-invalid-choice-choices
+           #:cli-invalid-choice-option
+           #:check-choice))
 
 (in-package #:cli-protocol)
