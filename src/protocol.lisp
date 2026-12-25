@@ -67,12 +67,13 @@ not as a keyword (#11)."
   (loop for (k v) on keys by #'cddr
         unless (eq k :backend) collect k and collect v))
 
-(defun make-option (&rest keys &key (backend *cli-backend*) &allow-other-keys)
-  "Create a CLI-OPTION via BACKEND."
+(defun make-option (&rest keys &key (backend *cli-backend*) (kind :string) &allow-other-keys)
+  "Create a CLI-OPTION via BACKEND. KIND is an OPTION-KIND (default :STRING)."
+  (check-type kind option-kind)
   (unless backend
     (error 'cli-usage-error
            :message "*cli-backend* unbound — load cli-backend-clingon"))
-  (apply #'backend-make-option backend (%without-backend keys)))
+  (apply #'backend-make-option backend :kind kind (%without-backend keys)))
 
 (defun make-command (&rest keys &key (backend *cli-backend*) &allow-other-keys)
   "Create a CLI-COMMAND via BACKEND."

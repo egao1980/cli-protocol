@@ -71,6 +71,8 @@
            #:normalize-token
            #:make-option-index
            #:index-option
-           #:option-index))
+           #:option-index
+           #:option-kind
+           #:option-repeatable-p))
 
 (in-package #:cli-protocol)

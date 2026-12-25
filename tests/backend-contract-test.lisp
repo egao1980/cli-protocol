@@ -216,3 +216,45 @@
       (ok (equal "1" (getf seen :x)))
       (ok (equal seen parsed) "run and parse give the same plist")
       (ok (eq :absent (getf parsed :y :absent)) "sibling options are absent"))))
+
+;;; Option kinds: one table in the protocol (#24).
+
+(defparameter *all-kinds*
+  '(:string :integer :boolean :choice :enum :list
+    :flag :boolean/true :boolean/false :counter))
+
+(deftest option-kind-table
+  (ok (every (lambda (k) (typep k 'cli-protocol:option-kind)) *all-kinds*))
+  (ng (typep :integr 'cli-protocol:option-kind))
+  (ng (typep nil 'cli-protocol:option-kind))
+  (ok (equal '(:list :counter)
+             (remove-if-not #'cli-protocol:option-repeatable-p *all-kinds*)))
+  (ok (equal '(:string :integer :boolean :choice :enum :list)
+             (remove-if-not #'cli-protocol:option-takes-value-p *all-kinds*)))
+  (let ((opt (make-option :name "n" :kind :list :backend (%backend :adopt))))
+    (ok (cli-protocol:option-takes-value-p opt))
+    (ok (cli-protocol:option-repeatable-p opt)))
+  (ok (eq :string (cli-protocol:cli-option-kind
+                   (make-option :name "n" :backend (%backend :clingon))))))
+
+(deftest-parametrize unknown-kind-signals-per-backend
+    ((name) :ids ("clingon" "adopt")
+     (:clingon)
+     (:adopt))
+  (ok (signals (make-option :name "n" :kind :integr :backend (%backend name))
+               'type-error)))
+
+(deftest-parametrize kind-takes-value-per-backend
+    ((name) :ids ("clingon" "adopt")
+     (:clingon)
+     (:adopt))
+  (let ((backend (%backend name)))
+    (dolist (kind *all-kinds*)
+      (testing (string kind)
+        (let* ((opt (make-option :backend backend :name "o" :long "o" :kind kind
+                                 :choices (case kind
+                                            (:choice '("1" "2"))
+                                            (:enum '(("1" . :one))))))
+               (cmd (make-command :name "x" :backend backend :options (list opt)))
+               (free (nth-value 1 (parse cmd '("--o" "1") :backend backend))))
+          (ok (eq (null free) (cli-protocol:option-takes-value-p kind))))))))
