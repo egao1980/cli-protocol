@@ -16,8 +16,15 @@ _demo_completion_add() {
     words="$words $1"
 }
 
+_demo_completion_value() {
+    case "$1" in
+        'demo/--config'|'demo greet/--count'|'demo greet/-c'|'demo greet/--format'|'demo greet/-f'|'demo build/--output'|'demo build/-o'|'demo build/--tag') return 0 ;;
+    esac
+    return 1
+}
+
 _demo_completion() {
-    local cur=${COMP_WORDS[COMP_CWORD]} node='demo' opt= ddash= seen= words= w i
+    local cur=${COMP_WORDS[COMP_CWORD]} node='demo' opt= ddash= seen= words= pre= w i j
     COMPREPLY=()
     [[ $cur == = ]] && cur=
     for ((i = 1; i < COMP_CWORD; i++)); do
@@ -25,7 +32,17 @@ _demo_completion() {
         if [[ -n $opt ]]; then [[ $w == = ]] || opt=; continue; fi
         [[ -n $ddash ]] && continue
         [[ $w == -- ]] && { ddash=1; continue; }
-        [[ $w == -* ]] && seen="$seen $w"
+        if [[ $w == -[!-]?* ]]; then
+            for ((j = 1; j < ${#w}; j++)); do
+                seen="$seen -${w:j:1}"
+                if _demo_completion_value "$node/-${w:j:1}"; then
+                    (( j == ${#w} - 1 )) && opt=-${w:j:1}
+                    break
+                fi
+            done
+            continue
+        fi
+        [[ $w == -* ]] && seen="$seen ${w%%=*}"
         case "$node/$w" in
         'demo/greet') node='demo greet' ;;
         'demo/build') node='demo build' ;;
@@ -37,6 +54,9 @@ _demo_completion() {
         'demo remote/remove') node='demo remote remove' ;;
         esac
     done
+    if [[ -z $opt && -z $ddash && $cur == --*=* ]]; then
+        opt=${cur%%=*} pre=${cur%%=*}= cur=${cur#*=}
+    fi
     if [[ -n $opt ]]; then
         case "$node/$opt" in
         'demo/--config') _demo_completion_files -f ;;
@@ -45,6 +65,7 @@ _demo_completion() {
         'demo build/--output'|'demo build/-o') _demo_completion_files -d ;;
         'demo build/--tag') : ;;
         esac
+        [[ -n $pre ]] && COMPREPLY=("${COMPREPLY[@]/#/$pre}")
         return 0
     fi
     if [[ -z $ddash && $cur == -* ]]; then
