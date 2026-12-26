@@ -1,5 +1,5 @@
 (defsystem "cli-protocol"
-  :version "0.7.0"
+  :version "0.8.0"
   :description "CLOS CLI parse/run protocol for cl-stack (POSIX ∪ PowerShell ∪ CMD argv)"
   :author "Nikolai Matiushev"
   :license "MIT"
@@ -9,6 +9,7 @@
   :pathname "src"
   :components ((:file "package")
                (:file "conditions")
+               (:file "closest-name")
                (:file "normalize")
                (:file "protocol")
                (:file "completion")
@@ -21,6 +22,7 @@
   :serial t
   :components ((:file "package")
                (:file "normalize-test")
+               (:file "closest-name-test")
                (:file "clingon-test")
                (:file "adopt-test")
                (:file "backend-contract-test")

@@ -100,6 +100,7 @@
            #:complete-words
            #:cli-completion-requested
            #:cli-completion-error
-           #:cli-completion-error-cause))
+           #:cli-completion-error-cause
+           #:closest-name))
 
 (in-package #:cli-protocol)
