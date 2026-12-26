@@ -20,18 +20,18 @@ or swap two neighbours."
 
 (defun closest-name (name names)
   "The one of NAMES a user who typed NAME most likely meant, or NIL when none
-is near: the shortest that begins with NAME (two characters or more), else the
-first of the fewest edits away, at most one per three characters of NAME.
-Case does not count."
+is near: NAME itself, else the shortest that begins with NAME (two characters
+or more), else the first of the fewest edits away, at most one per three
+characters of NAME. Case does not count."
   (flet ((best (candidates key)
            (when candidates
              (first (stable-sort (copy-list candidates) #'< :key key)))))
     (let ((limit (max 1 (floor (length name) 3))))
       (when (> (length name) 1)
-        (or (best (remove-if-not (lambda (n) (eql (mismatch name n :test #'char-equal)
+        (or (find name names :test #'string-equal)
+            (best (remove-if-not (lambda (n) (eql (mismatch name n :test #'char-equal)
                                                   (length name)))
                                  names)
                   #'length)
-            (find name names :test #'string-equal)
             (best (remove-if (lambda (n) (> (%edit-distance name n) limit)) names)
                   (lambda (n) (%edit-distance name n))))))))

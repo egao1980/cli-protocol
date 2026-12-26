@@ -8,6 +8,7 @@
       (ok (equal "system" (closest "systems")) "one too many")
       (ok (equal "system" (closest "SYSTEM")) "case does not count")
       (ok (equal "coverage" (closest "cov")) "the start of a name: the shortest that begins so")
+      (ok (equal "coverage" (closest "coverage")) "the name itself before a longer one")
       (ok (equal "coverage-min" (closest "coverage-mni")))
       (ok (null (closest "jobs")) "nothing near")
       (ok (null (closest "x")) "one letter is near everything short")
