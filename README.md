@@ -40,6 +40,10 @@ A token after a known value-taking option is its value, verbatim: `--name -x`, `
 - `cli-error` → `cli-parse-error` (`cli-missing-option`, `cli-invalid-choice`), `cli-usage-error` (`cli-no-backend`, `cli-unknown-style`, `cli-no-handler`).
 - `cli-no-backend`: no `:backend` and `*cli-backend*` is NIL; `use-value` supplies one.
 
+## Suggestions
+
+`(stack-cli:closest-name "lips" '("lisp" "system"))` → `"lisp"`: the name a user most likely meant, for an "unknown option" message. The start of a name counts (`cov` → `coverage`). NIL when nothing is near.
+
 ## Writing a backend
 
 Subclass `cli-backend` and define `backend-native-option` (backend, finished `cli-option`) and `backend-native-command` (backend, finished `cli-command`), each returning the native object, plus `backend-parse`, `backend-run` and `backend-format-usage`. `make-option` / `make-command` fill in the key, long name and help; `format-usage` adds the dialect line. Choice values go through `check-choice`.
