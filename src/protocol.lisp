@@ -59,10 +59,13 @@ options and subcommands carry their native payloads. MAKE-COMMAND stores it as
 the command's CLI-COMMAND-BACKEND."))
 
 (defgeneric backend-parse (backend command argv)
-  (:documentation "Parse POSIX ARGV → (values options-plist free-args).
+  (:documentation "Parse POSIX ARGV → (values options-plist free-args subcommand-path).
    OPTIONS-PLIST uses option :key keywords. A backend with built-in --help /
    --version flags adds :HELP T / :VERSION T when they were given (on the
-   command or a parent) and neither prints nor exits."))
+   command or a parent) and neither prints nor exits.
+   SUBCOMMAND-PATH: names of the matched subcommands below COMMAND, strings,
+   outermost first; NIL when COMMAND itself matched. A backend without
+   subcommands may leave it out."))
 
 (defgeneric backend-run (backend command argv)
   (:documentation "Parse + invoke handler. Return handler value. Built-in
@@ -184,7 +187,9 @@ handler."
   (normalize-argv argv :styles styles :options (%collect-options command)))
 
 (defun parse (command argv &key (styles *cli-option-styles*) (backend *cli-backend*))
-  "Normalize then backend-parse → (values options free-args)."
+  "Normalize then backend-parse → (values options free-args subcommand-path).
+SUBCOMMAND-PATH is the matched subcommand, as (\"remote\" \"add\"), or NIL for
+COMMAND itself. A word that is no subcommand is in FREE-ARGS."
   (let ((backend (%require-backend backend)))
     (with-parse-errors
       (backend-parse backend command (%posix-argv command argv styles)))))

@@ -30,6 +30,7 @@ A token after a known value-taking option is its value, verbatim: `--name -x`, `
 - `:required t`: no value from argv, env or default → `cli-missing-option` (a `cli-parse-error`, exit 2; reader `cli-missing-option-option`). Skipped with `--help` / `--version`. Usage marks it `(required)`.
 - `run` wraps only parsing: a backend error becomes `cli-parse-error` with the original in `cli-parse-error-cause`; the handler's own conditions reach the caller unchanged (`main` exits 1).
 - A subcommand's handler sees the options of its parents too, as `parse` reports them.
+- `parse` → `(values options free-args subcommand-path)` (0.9.0, cli-backend-clingon 0.6.0). The path names the matched subcommand: `("remote" "add")`, or `NIL` for the command itself. A word that is no subcommand is in `free-args`.
 - New dialect: a `stack-cli:normalize-token` method on its style keyword, listed in `:styles`.
 - `:kind` is an `option-kind`: `:string` (default) `:integer` `:boolean` `:choice` `:enum` `:list` `:flag` `:boolean/true` `:boolean/false` `:counter`. Anything else is a `type-error` at `make-option`. `option-takes-value-p` / `option-repeatable-p` take an option or a kind.
 - A bad `:choice` / `:enum` value → `cli-invalid-choice` (a `cli-parse-error`; readers `-value`, `-choices`, `-option`), with a `use-value` restart.
@@ -46,7 +47,7 @@ A token after a known value-taking option is its value, verbatim: `--name -x`, `
 
 ## Writing a backend
 
-Subclass `cli-backend` and define `backend-native-option` (backend, finished `cli-option`) and `backend-native-command` (backend, finished `cli-command`), each returning the native object, plus `backend-parse`, `backend-run` and `backend-format-usage`. `make-option` / `make-command` fill in the key, long name and help; `format-usage` adds the dialect line. Choice values go through `check-choice`.
+Subclass `cli-backend` and define `backend-native-option` (backend, finished `cli-option`) and `backend-native-command` (backend, finished `cli-command`), each returning the native object, plus `backend-parse` (its third value is the subcommand path), `backend-run` and `backend-format-usage`. `make-option` / `make-command` fill in the key, long name and help; `format-usage` adds the dialect line. Choice values go through `check-choice`.
 
 ## Shell completion
 

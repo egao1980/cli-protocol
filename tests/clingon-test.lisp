@@ -28,6 +28,37 @@
       (ok (eql 2 (get-option opts :count)))
       (ok (equal '("ada") free)))))
 
+;;; #42: the third value of PARSE.
+
+(defun %remote-app ()
+  "tool [-v] {serve [--port N] | remote {add | list}}, ADD named by a symbol."
+  (flet ((command (name &rest args) (apply #'make-command :name name args)))
+    (command "tool"
+             :options (list (make-option :name "verbose" :short #\v :kind :flag)
+                            (make-option :name "env" :kind :string))
+             :subcommands (list (command "serve"
+                                         :options (list (make-option :name "port" :kind :integer)))
+                                (command "remote"
+                                         :subcommands (list (command 'add) (command "list")))))))
+
+(deftest-parametrize parse-reports-the-matched-subcommand
+    ((argv path free)
+     (() () ())
+     ('("-v") () ())
+     ('("serve") '("serve") ())
+     ('("-v" "serve" "--port" "1") '("serve") ())
+     ('("--env" "remote" "serve") '("serve") ())
+     ('("serve" "remote") '("serve") '("remote"))
+     ('("remote") '("remote") ())
+     ('("remote" "list" "x") '("remote" "list") '("x"))
+     ('("remote" "ADD" "x") '("remote" "ADD") '("x"))
+     ('("remote" "list" "--help") '("remote" "list") ())
+     ('("nosuch") () '("nosuch")))
+  (multiple-value-bind (options got-free got-path) (parse (%remote-app) argv)
+    (declare (ignore options))
+    (ok (equal path got-path))
+    (ok (equal free got-free))))
+
 (deftest clingon-powershell-run
   (let ((app (%greet-app)))
     (ok (equal '(:count 2 :args ("ada"))
