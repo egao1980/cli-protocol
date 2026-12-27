@@ -116,24 +116,24 @@ parent command, and the native command they were given to."
     (when (and (typep cmd '%protocol-command) (%builtin-flags cmd))
       (return (values (%builtin-flags cmd) cmd)))))
 
+(defun %matched-lineage (command matched)
+  "The protocol commands from COMMAND (the root) down to the one whose native
+command is MATCHED, or NIL."
+  (if (eq (cli-command-backend command) matched)
+      (list command)
+      (let ((below (some (lambda (sub) (%matched-lineage sub matched))
+                         (cli-command-subcommands command))))
+        (when below (cons command below)))))
+
 (defun %lineage-options (command matched)
   "Options of the protocol commands from COMMAND (the root) down to the one whose
 native command is MATCHED."
-  (let ((natives (clingon:command-lineage matched)))
-    (labels ((walk (cmd)
-               (when (member (cli-command-backend cmd) natives :test #'eq)
-                 (append (cli-command-options cmd)
-                         (loop for sub in (cli-command-subcommands cmd)
-                               append (walk sub))))))
-      (walk command))))
+  (loop for cmd in (%matched-lineage command matched)
+        append (cli-command-options cmd)))
 
 (defun %matched-command (command matched)
   "The protocol command in COMMAND's tree whose native command is MATCHED."
-  (labels ((walk (cmd)
-             (if (eq (cli-command-backend cmd) matched)
-                 cmd
-                 (some #'walk (cli-command-subcommands cmd)))))
-    (walk command)))
+  (first (last (%matched-lineage command matched))))
 
 (defun %options-plist (command matched)
   "Options plist a handler of MATCHED sees: the options of its lineage (root down
@@ -162,7 +162,10 @@ to MATCHED), sibling subcommands excluded."
          ;; Built-in --help / --version: reported as :help / :version keys.
          (opts (append (%builtin-request matched) (%options-plist command matched))))
     (check-required-options (%lineage-options command matched) opts)
-    (values opts (clingon:command-arguments matched))))
+    (values opts
+            (clingon:command-arguments matched)
+            (loop for cmd in (rest (%matched-lineage command matched))
+                  collect (string (cli-command-name cmd))))))
 
 (defmethod backend-run ((backend clingon-backend) (command cli-command) argv)
   ;; Do not call clingon:run — it always EXIT/QUIT. Parse + invoke handler ourselves.

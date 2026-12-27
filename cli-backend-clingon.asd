@@ -1,5 +1,5 @@
 (defsystem "cli-backend-clingon"
-  :version "0.5.0"
+  :version "0.6.0"
   :description "Default clingon backend for cli-protocol"
   :author "Nikolai Matiushev"
   :license "MIT"

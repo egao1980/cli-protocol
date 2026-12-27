@@ -8,12 +8,15 @@
     (:adopt (cli-backend-adopt:make-adopt-backend))))
 
 (defmacro with-env ((name value) &body body)
-  "Run BODY with environment variable NAME set to VALUE (\"\" reads as unset)."
+  "Run BODY with environment variable NAME set to VALUE (\"\" reads as unset).
+Skips on ABCL."
   (let ((old (gensym "OLD")))
-    `(let ((,old (uiop:getenv ,name)))
-       (setf (uiop:getenv ,name) ,value)
-       (unwind-protect (progn ,@body)
-         (setf (uiop:getenv ,name) (or ,old ""))))))
+    `(if (uiop:featurep :abcl)
+         (skip "a JVM cannot change its environment variables")
+         (let ((,old (uiop:getenv ,name)))
+           (setf (uiop:getenv ,name) ,value)
+           (unwind-protect (progn ,@body)
+             (setf (uiop:getenv ,name) (or ,old "")))))))
 
 (defun %parse-with (backend options argv)
   "PARSE a one-level command with OPTIONS on BACKEND → options plist."
